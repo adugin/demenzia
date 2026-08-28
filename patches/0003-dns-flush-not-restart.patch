@@ -1,0 +1,21 @@
+diff --git a/service/server/router_linux.cpp b/service/server/router_linux.cpp
+index 1a3c2a4..5ee1009 100644
+--- a/service/server/router_linux.cpp
++++ b/service/server/router_linux.cpp
+@@ -170,8 +170,14 @@ bool RouterLinux::flushDns()
+         qDebug() << "Restarting nscd.service";
+         p.start("systemctl", { "restart", "nscd" });
+     } else if (isServiceActive("systemd-resolved.service")) {
+-        qDebug() << "Restarting systemd-resolved.service";
+-        p.start("systemctl", { "restart", "systemd-resolved" });
++        // LOCAL CHANGE: upstream restarts systemd-resolved here. The restart
++        // throws away every per-link DNS setting the daemon made over D-Bus a
++        // moment earlier (SetLinkDNS on the tunnel interface), so DNS queries
++        // silently keep going to the LAN resolver while the VPN is up --
++        // a DNS leak. Flushing the cache achieves the stated intent without
++        // destroying the configuration.
++        qDebug() << "Flushing systemd-resolved caches";
++        p.start("resolvectl", { "flush-caches" });
+     } else {
+         qDebug() << "No suitable DNS manager found.";
+         return false;

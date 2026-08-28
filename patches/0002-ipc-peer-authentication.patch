@@ -1,0 +1,204 @@
+diff --git a/client/daemon/daemonlocalserver.cpp b/client/daemon/daemonlocalserver.cpp
+index 9b8e950..6e90b9c 100644
+--- a/client/daemon/daemonlocalserver.cpp
++++ b/client/daemon/daemonlocalserver.cpp
+@@ -3,6 +3,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "daemonlocalserver.h"
++#include "../../ipc/peerauth.h"
+ 
+ #include <QDir>
+ #include <QFileInfo>
+@@ -56,6 +57,12 @@ bool DaemonLocalServer::initialize() {
+     QLocalSocket* socket = m_server.nextPendingConnection();
+     Q_ASSERT(socket);
+ 
++    // LOCAL HARDENING: admit only root and members of the amnvpn group.
++    if (!amnezia::peerAuthorized(socket)) {
++      amnezia::rejectPeer(socket);
++      return;
++    }
++
+     DaemonLocalServerConnection* connection =
+         new DaemonLocalServerConnection(&m_server, socket);
+     connect(socket, &QLocalSocket::disconnected, connection,
+@@ -78,6 +85,12 @@ QString DaemonLocalServer::daemonPath() const {
+ 
+   if (dir.exists("amneziavpn")) {
+     logger.debug() << "/var/run/amneziavpn seems to be usable";
++    // LOCAL HARDENING: enforce permissions on an existing directory too --
++    // upstream only sets them at creation, so a directory left over from an
++    // older (0777) install stayed world-writable forever.
++    if (chmod("/var/run/amneziavpn", S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
++      logger.warning() << "Failed to tighten permissions on /var/run/amneziavpn";
++    }
+     return VAR_PATH;
+   }
+ 
+@@ -86,7 +99,7 @@ QString DaemonLocalServer::daemonPath() const {
+     return TMP_PATH;
+   }
+ 
+-  if (chmod("/var/run/amneziavpn", S_IRWXU | S_IRWXG | S_IRWXO) < 0) {
++  if (chmod("/var/run/amneziavpn", S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) < 0) {
+     logger.warning()
+         << "Failed to set the right permissions to /var/run/amneziavpn";
+     return TMP_PATH;
+diff --git a/ipc/ipcserver.cpp b/ipc/ipcserver.cpp
+index 4d02c1d..2d5c596 100644
+--- a/ipc/ipcserver.cpp
++++ b/ipc/ipcserver.cpp
+@@ -1,4 +1,5 @@
+ #include "ipcserver.h"
++#include "peerauth.h"
+ 
+ #include <QDateTime>
+ #include <QDebug>
+@@ -48,8 +49,13 @@ int IpcServer::createPrivilegedProcess()
+     // Make sure any connections are handed to QtRO
+     QObject::connect(pd.localServer.data(), &QLocalServer::newConnection, this, [pd]() {
+         qDebug() << "IpcServer new connection";
++        QLocalSocket *peer = pd.localServer->nextPendingConnection();
++        if (!amnezia::peerAuthorized(peer)) {
++            amnezia::rejectPeer(peer);
++            return;
++        }
+         if (pd.serverNode) {
+-            pd.serverNode->addHostSideConnection(pd.localServer->nextPendingConnection());
++            pd.serverNode->addHostSideConnection(peer);
+             pd.serverNode->enableRemoting(pd.ipcProcess.data());
+         }
+     });
+diff --git a/ipc/peerauth.h b/ipc/peerauth.h
+new file mode 100644
+index 0000000..f505978
+--- /dev/null
++++ b/ipc/peerauth.h
+@@ -0,0 +1,100 @@
++#ifndef AMNEZIA_PEERAUTH_H
++#define AMNEZIA_PEERAUTH_H
++
++// LOCAL HARDENING (not upstream).
++//
++// The privileged service exposes its QtRemoteObjects control interface over a
++// unix socket created with QLocalServer::WorldAccessOption (mode 0666), and
++// upstream performs no check on who connects. Every slot on that interface —
++// including "run OpenVPN with this --config" — is therefore callable by any
++// local uid, which is a local root escalation.
++//
++// This gate authenticates the peer with SO_PEERCRED and admits only root and
++// members of a dedicated group. It fails closed: anything unexpected is a
++// rejection.
++
++#include <QLocalSocket>
++#include <QtGlobal>
++
++#if defined(Q_OS_LINUX)
++    #include <grp.h>
++    #include <pwd.h>
++    #include <sys/socket.h>
++    #include <sys/types.h>
++    #include <unistd.h>
++    #include <QDebug>
++#endif
++
++namespace amnezia {
++
++// Members of this group may talk to the privileged service. Created at install
++// time; the desktop user is added to it.
++#define AMNEZIA_IPC_GROUP "amnvpn"
++
++inline bool peerAuthorized(QLocalSocket *socket)
++{
++#if defined(Q_OS_LINUX)
++    if (!socket) {
++        return false;
++    }
++
++    struct ucred cred;
++    socklen_t len = sizeof(cred);
++    if (::getsockopt(static_cast<int>(socket->socketDescriptor()), SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0
++        || len != sizeof(cred)) {
++        qWarning() << "IPC: rejecting peer, SO_PEERCRED unavailable";
++        return false;
++    }
++
++    if (cred.uid == 0) {
++        return true;
++    }
++
++    struct passwd pwd;
++    struct passwd *pwres = nullptr;
++    char pwbuf[4096];
++    if (::getpwuid_r(cred.uid, &pwd, pwbuf, sizeof(pwbuf), &pwres) != 0 || pwres == nullptr) {
++        qWarning() << "IPC: rejecting peer uid" << cred.uid << "- no passwd entry";
++        return false;
++    }
++
++    struct group *grp = ::getgrnam(AMNEZIA_IPC_GROUP);
++    if (grp == nullptr) {
++        qWarning() << "IPC: rejecting peer uid" << cred.uid
++                   << "- group " AMNEZIA_IPC_GROUP " does not exist";
++        return false;
++    }
++
++    int ngroups = 128;
++    gid_t groups[128];
++    if (::getgrouplist(pwd.pw_name, pwd.pw_gid, groups, &ngroups) < 0) {
++        qWarning() << "IPC: rejecting peer uid" << cred.uid << "- too many groups";
++        return false;
++    }
++    for (int i = 0; i < ngroups; ++i) {
++        if (groups[i] == grp->gr_gid) {
++            return true;
++        }
++    }
++
++    qWarning() << "IPC: rejecting unauthorized peer uid" << cred.uid << "pid" << cred.pid;
++    return false;
++#else
++    Q_UNUSED(socket)
++    return true;
++#endif
++}
++
++// Drops a connection that failed the check.
++inline void rejectPeer(QLocalSocket *socket)
++{
++    if (!socket) {
++        return;
++    }
++    socket->abort();
++    socket->deleteLater();
++}
++
++} // namespace amnezia
++
++#endif // AMNEZIA_PEERAUTH_H
+diff --git a/service/server/localserver.cpp b/service/server/localserver.cpp
+index 2670607..efa9c56 100644
+--- a/service/server/localserver.cpp
++++ b/service/server/localserver.cpp
+@@ -10,6 +10,7 @@
+ #include <QString>
+ 
+ #include "ipc.h"
++#include "peerauth.h"
+ #include "killswitch.h"
+ #include "logger.h"
+ 
+@@ -35,7 +36,12 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
+ 
+     QObject::connect(m_server.data(), &QLocalServer::newConnection, this, [this]() {
+         qDebug() << "LocalServer new connection";
+-        m_serverNode.addHostSideConnection(m_server->nextPendingConnection());
++        QLocalSocket *peer = m_server->nextPendingConnection();
++        if (!amnezia::peerAuthorized(peer)) {
++            amnezia::rejectPeer(peer);
++            return;
++        }
++        m_serverNode.addHostSideConnection(peer);
+ 
+         if (!m_isRemotingEnabled) {
+             m_isRemotingEnabled = true;
