@@ -1,0 +1,52 @@
+# Scratch area for anything that must never be published: personal notes,
+# machine-specific documentation, exported VPN configurations, private keys.
+# Everything under this directory is ignored, including files added later.
+.temp/
+.temp/**
+
+# Build products and vendored trees
+build/
+stage/
+Qt/
+amnezia-client/
+*.o
+*.so
+*.7z
+settings-writer
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Downloaded Qt archives (fetched and verified by scripts/fetch-qt.sh)
+qt-dl/archives/
+qt-dl/Updates.xml
+
+# Logs and transient output
+*.log
+*.png
+
+# Anything that looks like an exported VPN profile or key material.
+# These patterns are a safety net, not a substitute for reviewing a diff.
+*.ovpn
+*.vpn
+*wg[0-9]*.conf
+amnezia*backup*.json
+migrate-backup.json
+serverslist*
+*ExceptSites*
+*ForwardSites*
+*.pem
+*.key
+id_rsa*
+*.p12
+*.pfx
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
