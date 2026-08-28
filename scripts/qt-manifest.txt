@@ -1,0 +1,10 @@
+qt.qt6.6101.addons.qt5compat.linux_gcc_arm64/6.10.1-0-202511161843qt5compat-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.addons.qtremoteobjects.linux_gcc_arm64/6.10.1-0-202511161843qtremoteobjects-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.addons.qtshadertools.linux_gcc_arm64/6.10.1-0-202511161843qtshadertools-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qtbase-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qtsvg-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qtdeclarative-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qttools-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qttranslations-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843qtwayland-Linux-Ubuntu_24_04-GCC-Linux-Ubuntu_24_04-AARCH64.7z
+qt.qt6.6101.linux_gcc_arm64/6.10.1-0-202511161843icu-linux-Debian11.6-arm64.7z
