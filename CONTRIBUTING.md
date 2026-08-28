@@ -55,8 +55,8 @@ the result in the pull request.
 ## Branches
 
 - `main` — reviewed, buildable
-- `develop` — integration branch for work in progress
-- feature branches off `develop`, named `feature/...` or `fix/...`
+- `dev` — integration branch for work in progress
+- feature branches off `dev`, named `feature/...` or `fix/...`
 
 ## Licence
 

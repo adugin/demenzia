@@ -8,7 +8,7 @@ name: checks
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
