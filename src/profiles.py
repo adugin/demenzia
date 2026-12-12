@@ -1,6 +1,7 @@
 """Shared profile registry and unprivileged TLS worker launcher."""
 import fcntl
 import ipaddress
+import json
 import hmac
 import os
 from pathlib import Path
@@ -112,7 +113,22 @@ PROFILES = {
 }
 
 
+def read_message(stream):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Повторяющиеся поля запроса")
+        return obj
+
+    raw = stream.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("Слишком большой запрос")
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+
+
 def public_ip(value):
+    if not isinstance(value, str):
+        raise ValueError("Адрес должен быть строкой")
     ip = ipaddress.IPv4Address(value)
     if not ip.is_global or ip.is_multicast or ip.is_reserved:
         raise ValueError("Ожидается публичный IPv4-адрес")

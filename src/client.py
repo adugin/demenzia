@@ -2,14 +2,14 @@
 import argparse
 import io
 import json
-import os
 import re
 import subprocess
+import tempfile
 import sys
 import tarfile
 
 sys.path.insert(0, "/opt/demenzia")
-from profiles import BASE, PROFILES, public_ip
+from profiles import BASE, PROFILES, public_ip, read_message
 
 SETUP = """set -eu
 umask 077
@@ -22,14 +22,23 @@ bash scripts/bootstrap.sh
 """
 
 
+# Keep the transmitted archive independent of stale files or local backups.
+SERVER_FILES = (
+    "LICENSE", "src/daemon.py", "src/network.py", "src/profiles.py", "src/manage.py",
+    "src/gost.cnf", "src/pq.cnf", "src/transport.c", "src/certcheck.c", "src/cert_policy.h",
+    "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh", "scripts/forward.sh",
+    "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
+)
+
+
 def bundle():
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w") as archive:
-        for folder in ("src", "scripts", "units"):
-            for file in sorted((BASE / folder).iterdir()):
-                if file.is_file() and not file.is_symlink():
-                    archive.add(file, arcname=str(file.relative_to(BASE)))
-        archive.add(BASE / "LICENSE", arcname="LICENSE")
+        for name in SERVER_FILES:
+            file = BASE / name
+            if not file.is_file() or file.resolve() != file:
+                raise ValueError(f"Неверный файл установки: {name}")
+            archive.add(file, arcname=name, recursive=False)
     return data.getvalue()
 
 
@@ -45,7 +54,7 @@ def gateway(host, user, ssh_port, names):
     host = public_ip(host)
     if not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", user) or not 1 <= int(ssh_port) <= 65535:
         raise ValueError("Проверьте имя пользователя и порт SSH")
-    if not names or not set(names) <= PROFILES.keys():
+    if not names or len(names) != len(set(names)) or not set(names) <= PROFILES.keys():
         raise ValueError("Выберите профили")
     ssh = ["/usr/bin/ssh", "-F", "/dev/null", "-T", "-oBatchMode=yes",
            "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
@@ -76,11 +85,12 @@ def provision(host, user, ssh_port, dns, names, progress=print):
     subprocess.run(ssh + [root + "/bin/bash -c " + shlex.quote(SETUP)],
                    input=bundle(), check=True, timeout=3600)
     progress("Закрепление сертификатов")
-    result = subprocess.run(ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"],
-                            input=json.dumps(certs).encode(), check=True, timeout=120,
-                            stdout=subprocess.PIPE)
-    peers = json.loads(result.stdout)
-    if set(peers) != set(names):
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"],
+                       input=json.dumps(certs).encode(), check=True, timeout=120, stdout=output)
+        output.seek(0)
+        peers = read_message(output)
+    if not isinstance(peers, dict) or set(peers) != set(names):
         raise ValueError("Сервер вернул другой список профилей")
     admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
     progress("Установка завершена. Службы остановлены")
