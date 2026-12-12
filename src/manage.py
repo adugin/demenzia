@@ -105,7 +105,8 @@ def main(args):
             name, = rest
             if name not in PROFILES or not (ETC / "client" / name / "endpoint.json").exists():
                 raise ValueError("Профиль не установлен")
-            if net.run("nft", "list", "table", "inet", net.GUARD, check=False).returncode == 0:
+            guard = net.Firewall(net.GUARD)
+            if guard.marker.exists() or guard.read() is not None:
                 raise RuntimeError("Сначала отключите предыдущий сеанс")
             control("start", name)
         elif action == "disconnect":

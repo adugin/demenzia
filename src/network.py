@@ -2,6 +2,8 @@
 import fcntl
 import json
 import os
+import re
+import secrets
 from pathlib import Path
 import socket
 import struct
@@ -36,6 +38,63 @@ def tunnel(name, local, peer):
         raise
 
 
+class Firewall:
+    """Use a random chain name as an ownership token across supervisor restarts."""
+    def __init__(self, table, directory=Path("/run")):
+        self.table = table
+        self.marker = directory / (table + ".owner")
+        self.snapshot = None
+
+    def read(self):
+        result = run("nft", "-j", "-n", "list", "table", "inet", self.table, check=False)
+        if result.returncode:
+            tables = json.loads(run("nft", "-j", "list", "tables").stdout)["nftables"]
+            if any(t.get("table", {}).get("family") == "inet" and
+                   t["table"]["name"] == self.table for t in tables):
+                raise RuntimeError("Ошибка чтения таблицы nftables")
+            return None
+        return [row for row in json.loads(result.stdout)["nftables"] if "metainfo" not in row]
+
+    def owned(self, rows):
+        if not self.marker.is_file():
+            return False
+        token = self.marker.read_text(encoding="ascii")
+        return bool(re.fullmatch("dmz_[a-f0-9]{32}", token)) and any(
+            r.get("chain", {}).get("name") == token for r in rows)
+
+    def remove(self):
+        rows = self.read()
+        if rows is not None:
+            if not self.owned(rows):
+                raise RuntimeError("Таблица не принадлежит этому сеансу")
+            run("nft", "delete", "table", "inet", self.table)
+        self.marker.unlink(missing_ok=True)
+
+    def install(self, rules):
+        if self.marker.exists() or self.read() is not None:
+            raise RuntimeError("Обнаружена существующая таблица или незавершённый сеанс")
+        token = "dmz_" + secrets.token_hex(16)
+        with self.marker.open("x", encoding="ascii") as file:
+            file.write(token)
+        self.rules = rules + f"add chain inet {self.table} {token}\n"
+        run("nft", "-f", "-", data=self.rules)
+        self.snapshot = self.read()
+        if not self.snapshot or not self.owned(self.snapshot):
+            raise RuntimeError("Правила nftables не подтверждены")
+
+    def verify(self):
+        rows = self.read()
+        if self.snapshot is not None and rows == self.snapshot and self.owned(rows):
+            return
+        # Reapply as one transaction only if the table disappeared or is ours.
+        # An unrelated replacement must not be deleted.
+        if rows is None:
+            run("nft", "-f", "-", data=self.rules)
+        elif self.owned(rows):
+            run("nft", "-f", "-", data=f"delete table inet {self.table}\n" + self.rules)
+        raise RuntimeError("Изменились правила сетевой защиты")
+
+
 def guard_rules(host, port, dns):
     # Drop even established flows on other interfaces. Only the marked
     # transport socket can bypass policy routing and the output filter.
@@ -52,10 +111,8 @@ add chain inet {GUARD} forward {{ type filter hook forward priority 100; policy 
 
 
 def preflight():
-    run("systemctl", "is-active", "--quiet", "systemd-resolved.service")
+    resolver_ready()
     run("resolvectl", "status")
-    if Path("/etc/resolv.conf").resolve() != Path("/run/systemd/resolve/stub-resolv.conf"):
-        raise ValueError("Требуется локальный stub systemd-resolved")
     rules = json.loads(run("ip", "-j", "-4", "rule", "show").stdout)
     if any(r.get("priority") == 1 or str(r.get("table")) == str(TABLE) for r in rules):
         raise ValueError("Конфликт правил маршрутизации")
@@ -71,28 +128,52 @@ def route(dns):
     run("resolvectl", "domain", IFACE, "~.")
     run("resolvectl", "default-route", IFACE, "yes")
     run("resolvectl", "flush-caches")
-    if dns not in run("resolvectl", "dns", IFACE).stdout.split():
-        raise RuntimeError("DNS не подтверждён")
-    if "~." not in run("resolvectl", "domain", IFACE).stdout.split():
-        raise RuntimeError("Домен маршрутизации DNS не подтверждён")
-    if json.loads(run("ip", "-j", "route", "get", dns).stdout)[0]["dev"] != IFACE:
-        raise RuntimeError("Адрес DNS вне туннеля")
+
+
+def resolver_ready():
+    run("systemctl", "is-active", "--quiet", "systemd-resolved.service")
+    if Path("/etc/resolv.conf").resolve() != Path("/run/systemd/resolve/stub-resolv.conf"):
+        raise ValueError("Требуется локальный stub systemd-resolved")
+
+
+def route_device(host, marked=False):
+    mark = ("mark", str(MARK)) if marked else ()
+    routes = json.loads(run("ip", "-j", "-4", "route", "get", public_ip(host), *mark).stdout)
+    if len(routes) != 1 or not routes[0].get("dev"):
+        raise RuntimeError("Маршрут не подтверждён")
+    return routes[0]["dev"]
+
+
+def verify_route(host, dns):
+    resolver_ready()
+    for option, expected in (("dns", dns), ("domain", "~."), ("default-route", "yes")):
+        status = run("resolvectl", option, IFACE).stdout
+        if status.partition(":")[2].split() != [expected]:
+            raise RuntimeError("Параметры DNS не подтверждены")
+    if route_device(dns) != IFACE or route_device(host) != IFACE:
+        raise RuntimeError("Маршрут вне туннеля")
+    if route_device(host, marked=True) in (IFACE, "lo"):
+        raise RuntimeError("Неверный внешний маршрут")
 
 
 def unlock():
-    # Only invoked on explicit disconnect, never on unexpected worker exit.
-    if run("nft", "list", "table", "inet", GUARD, check=False).returncode:
-        tables = run("nft", "list", "tables").stdout.splitlines()
-        if f"table inet {GUARD}" in tables:
-            raise RuntimeError("Не удалось снять блокировку")
-        return
-    if any(name == IFACE for _, name in socket.if_nameindex()):
-        raise RuntimeError("Сначала остановите клиент")
-    run("ip", "-4", "rule", "del", *RULE, check=False)
-    rules = json.loads(run("ip", "-j", "-4", "rule", "show").stdout)
-    if any(str(r.get("table")) == str(TABLE) for r in rules):
-        raise RuntimeError("Осталось правило маршрутизации")
-    run("nft", "delete", "table", "inet", GUARD)
+    # Serialize explicit recovery with the entire client lifecycle, including
+    # direct systemd starts. Never infer ownership from a table name alone.
+    with open("/run/demenzia-client.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        guard = Firewall(GUARD)
+        rows = guard.read()
+        if rows is not None and not guard.owned(rows):
+            raise RuntimeError("Чужая таблица nftables оставлена без изменений")
+        if not guard.marker.exists():
+            return
+        if any(name == IFACE for _, name in socket.if_nameindex()):
+            raise RuntimeError("Сначала остановите клиент")
+        run("ip", "-4", "rule", "del", *RULE, check=False)
+        rules = json.loads(run("ip", "-j", "-4", "rule", "show").stdout)
+        if any(str(r.get("table")) == str(TABLE) for r in rules):
+            raise RuntimeError("Осталось правило маршрутизации")
+        guard.remove()
 
 
 def server_rules(profile):

@@ -121,5 +121,57 @@ class SessionAdmission(unittest.TestCase):
         profile.spawn.assert_not_called()
 
 
+class FirewallOwnership(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.firewall = network.Firewall(network.GUARD, Path(tmp.name))
+        self.firewall.marker.write_text("dmz_" + "b" * 32)
+        self.owned = [{"chain": {"name": "dmz_" + "b" * 32}}]
+        self.firewall.snapshot = self.owned
+        self.firewall.rules = "expected rules"
+
+    @patch("network.run")
+    def test_foreign_table_never_deleted(self, run):
+        with patch.object(self.firewall, "read", return_value=[{"chain": {"name": "other"}}]):
+            with self.assertRaises(RuntimeError):
+                self.firewall.remove()
+            with self.assertRaises(RuntimeError):
+                self.firewall.verify()
+        run.assert_not_called()
+        self.assertTrue(self.firewall.marker.exists())
+
+    @patch("network.run")
+    def test_reinstall_lost_rules_and_signal_failure(self, run):
+        with patch.object(self.firewall, "read", return_value=None):
+            with self.assertRaises(RuntimeError):
+                self.firewall.verify()
+        run.assert_called_once_with("nft", "-f", "-", data="expected rules")
+
+    @patch("network.run")
+    def test_repair_owned_table_in_one_operation(self, run):
+        changed = self.owned + [{"rule": {}}]
+        with patch.object(self.firewall, "read", return_value=changed):
+            with self.assertRaises(RuntimeError):
+                self.firewall.verify()
+        run.assert_called_once_with("nft", "-f", "-", data=(
+            "delete table inet demenzia_lock\nexpected rules"))
+
+    @patch("network.run")
+    @patch("network.resolver_ready")
+    def test_dns_and_transport_drift(self, ready, run):
+        dns = "1.1.1.1"
+        values = {"dns": dns, "domain": "~.", "default-route": "yes"}
+        run.side_effect = lambda cmd, opt, dev: Mock(stdout="Link 5 (dmzvpn0): " + values[opt])
+        with patch.object(network, "route_device", side_effect=[network.IFACE, network.IFACE, "eth0"]):
+            network.verify_route("9.9.9.9", dns)
+        with patch.object(network, "route_device", return_value=network.IFACE):
+            with self.assertRaises(RuntimeError):
+                network.verify_route("9.9.9.9", dns)
+        values["dns"] += " 9.9.9.9"
+        with self.assertRaises(RuntimeError):
+            network.verify_route("9.9.9.9", dns)
+
+
 if __name__ == "__main__":
     unittest.main()
