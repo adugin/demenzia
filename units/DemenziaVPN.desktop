@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DemenziaVPN
+Comment=Управление защищённым подключением
+Exec=/usr/local/bin/demenzia
+Icon=network-vpn
+Terminal=false
+Categories=Network;Security;
