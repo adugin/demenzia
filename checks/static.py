@@ -1,0 +1,46 @@
+"""Validate packaging and policy generation without any service or network I/O."""
+import ast
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parents[1]
+src = root / "src"
+for file in src.glob("*.py"):
+    ast.parse(file.read_bytes(), filename=file.name)
+sys.path.insert(0, str(src))
+from profiles import PROFILES, public_ip
+from network import guard_rules, server_rules
+
+assert len({p.port for p in PROFILES.values()}) == len(PROFILES)
+assert len({p.client for p in PROFILES.values()}) == len(PROFILES)
+assert {p.group for p in PROFILES.values()} == {
+    "-", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"}
+assert {p.suite for p in PROFILES.values() if p.group == "-"} == {
+    "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC", "GOST2012-MAGMA-MAGMAOMAC"}
+for bad in ("", "localhost", "::1", "10.0.0.42", "127.0.0.1", "224.0.0.1",
+            "169.254.169.254", "1.1.1.1\nflush ruleset"):
+    try:
+        public_ip(bad)
+    except ValueError:
+        continue
+    raise AssertionError(bad)
+
+for p in PROFILES.values():
+    out = guard_rules("9.9.9.9", p.port, "1.1.1.1")
+    assert out.count("policy drop") == 2
+    assert "meta nfproto ipv6 drop" in out
+    assert f"ip daddr 9.9.9.9 tcp dport {p.port} accept" in out
+    assert "meta mark" in out and "established" not in out
+    assert out.index("ip daddr 1.1.1.1") < out.index("53, 853") < out.index('oifname "dmzvpn0" accept')
+    incoming = server_rules(p)
+    assert f"ip saddr {p.client} masquerade" in incoming
+    assert "169.254.0.0/16" in incoming and "ct state established,related" in incoming
+    assert (src / Path(p.env["OPENSSL_CONF"]).name).is_file()
+
+for unit in (root / "units").glob("*.service"):
+    assert "[Install]" not in unit.read_text()
+for name in ("build", "compile", "bootstrap", "install"):
+    script = (root / "scripts" / (name + ".sh")).read_text()
+    assert not any(word in script for word in ("systemctl start", "systemctl enable",
+                                               "/dev/net/tun", "nft -f", "ip route"))
+print("Offline checks passed")

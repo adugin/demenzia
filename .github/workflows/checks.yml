@@ -1,0 +1,17 @@
+name: Offline checks and Linux builds
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/check.sh
+      - run: bash scripts/build.sh
+      - run: bash scripts/compile.sh
