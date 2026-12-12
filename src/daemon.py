@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import json
 import os
+from pathlib import Path
 import selectors
 import signal
 import socket
@@ -10,7 +11,7 @@ import sys
 import time
 from subprocess import TimeoutExpired
 
-sys.path.insert(0, "/opt/demenzia")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import network as net
 from profiles import ETC, PROFILES, public_ip
 
