@@ -3,7 +3,6 @@ import contextlib
 import fcntl
 import json
 import os
-from pathlib import Path
 import selectors
 import signal
 import socket
@@ -150,7 +149,7 @@ def server(name):
     path = ETC / "server" / name
     if not all((path / file).is_file() for file in ("key.pem", "local.pem", "peer.pem")):
         raise RuntimeError("Сначала зарегистрируйте клиента")
-    if Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
+    if net.FORWARD_FLAG.read_text().strip() != "1":
         raise RuntimeError("На сервере отключена пересылка IPv4")
     with contextlib.ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
@@ -162,7 +161,7 @@ def server(name):
         firewall = net.Firewall(f"demenzia_s{profile.slot}")
         if firewall.marker.exists():
             firewall.remove()
-        firewall.install(net.server_rules(profile))
+        firewall.install(net.server_rules(profile, net.uplink()))
         stack.callback(firewall.remove)
         tun = net.tunnel(device, profile.gateway, profile.client)
         stack.callback(os.close, tun)
@@ -172,4 +171,4 @@ def server(name):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, stop)
-    {"client": client, "server": server}[sys.argv[1]](sys.argv[2])
+    {"client": client, "server": server, "forward": net.forwarding}[sys.argv[1]](sys.argv[2])

@@ -35,7 +35,6 @@ install -m644 "$runtime/lib/engines-3/gost.so" "$prefix/lib/engines-3/"
 install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/pq.cnf "$prefix/"
 install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
-    install -m644 scripts/forward.sh "$prefix/"
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
     install -m644 src/{client,gui}.py "$prefix/"
@@ -43,7 +42,7 @@ else
     install -m644 units/DemenziaVPN.desktop /usr/share/applications/
     # Ship only the source files needed to provision a new gateway.
     install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/pq.cnf src/transport.c src/certcheck.c src/cert_policy.h "$prefix/src/"
-    install -m644 scripts/{bootstrap,build,compile,forward,install}.sh "$prefix/scripts/"
+    install -m644 scripts/{bootstrap,build,compile,install}.sh "$prefix/scripts/"
     install -m644 units/demenzia-{server@,forward}.service "$prefix/units/"
     install -m644 LICENSE "$prefix/"
 fi

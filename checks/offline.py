@@ -173,5 +173,50 @@ class FirewallOwnership(unittest.TestCase):
             network.verify_route("9.9.9.9", dns)
 
 
+class Gateway(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, value in (("FORWARD_DIR", Path(tmp.name)), ("FORWARD_FLAG", Path(tmp.name)/"flag")):
+            change = patch.object(network, name, value)
+            change.start()
+            self.addCleanup(change.stop)
+        network.FORWARD_FLAG.write_text("0")
+
+    @patch("network.Firewall")
+    def test_forwarding_ownership(self, fw):
+        fw.return_value.marker = network.FORWARD_DIR / "marker"
+        network.FORWARD_FLAG.write_text("1")
+        network.forwarding("start")
+        network.forwarding("stop")
+        fw.return_value.install.assert_not_called()
+        self.assertEqual(network.FORWARD_FLAG.read_text(), "1")
+        network.FORWARD_FLAG.write_text("0")
+        network.forwarding("start")
+        fw.return_value.install.assert_called_once()
+        self.assertEqual(network.FORWARD_FLAG.read_text().strip(), "1")
+        network.forwarding("stop")
+        self.assertEqual(network.FORWARD_FLAG.read_text().strip(), "0")
+
+    @patch("network.Firewall")
+    def test_no_forwarding_without_guard(self, fw):
+        fw.return_value.install.side_effect = RuntimeError()
+        with self.assertRaises(RuntimeError):
+            network.forwarding("start")
+        self.assertEqual(network.FORWARD_FLAG.read_text(), "0")
+
+    @patch("network.run")
+    def test_explicit_uplink(self, run):
+        run.return_value.stdout = '[{"dev":"eth0"},{"dev":"eth1","metric":10}]'
+        self.assertEqual(network.uplink(), "eth0")
+        run.return_value.stdout = '[{"dev":"eth0"},{"dev":"eth1"}]'
+        with self.assertRaises(RuntimeError):
+            network.uplink()
+        self.assertNotIn("*", network.gateway_rules())
+        for dev in ("", "lo", "dmzs1", "bad name"):
+            with self.assertRaises(ValueError):
+                network.server_rules(profiles.PROFILES["kuz"], dev)
+
+
 if __name__ == "__main__":
     unittest.main()

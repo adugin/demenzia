@@ -35,7 +35,8 @@ for p in PROFILES.values():
     assert f"ip daddr 9.9.9.9 tcp dport {p.port} accept" in out
     assert "meta mark" in out and "established" not in out
     assert out.index("ip daddr 1.1.1.1") < out.index("53, 853") < out.index('oifname "dmzvpn0" accept')
-    incoming = server_rules(p)
+    incoming = server_rules(p, "eth0")
+    assert 'oifname "eth0" ip saddr' in incoming and 'iifname "eth0" oifname' in incoming
     assert f"ip saddr {p.client} masquerade" in incoming
     assert "169.254.0.0/16" in incoming and "ct state established,related" in incoming
     assert (src / Path(p.env["OPENSSL_CONF"]).name).is_file()
