@@ -92,12 +92,31 @@ class Profile:
                 self.validate_cert(public.read_text(encoding="ascii"), role)
                 private.replace(key)
                 public.replace(cert)
-        else:
-            self.validate_cert(cert.read_text(encoding="ascii"), role)
-            if not hmac.compare_digest(self.openssl("pkey", "-in", key, "-pubout"),
-                                       self.openssl("x509", "-in", cert, "-pubkey", "-noout")):
-                raise ValueError("Закрытый ключ не соответствует сертификату")
-        return cert.read_text(encoding="ascii")
+        return self.check_local(path, role)
+
+    @staticmethod
+    def credential(file):
+        if file.is_symlink() or not file.is_file() or not 0 < file.stat().st_size <= 16384:
+            raise ValueError("Отсутствует или повреждён файл профиля")
+        return file
+
+    def check_local(self, path, role):
+        key = self.credential(path / "key.pem")
+        if key.stat().st_mode & 0o077:
+            raise ValueError("Закрытый ключ доступен другим пользователям")
+        cert = self.credential(path / "local.pem")
+        pem = cert.read_text(encoding="ascii")
+        self.validate_cert(pem, role)
+        if not hmac.compare_digest(self.openssl("pkey", "-in", key, "-pubout"),
+                                   self.openssl("x509", "-in", cert, "-pubkey", "-noout")):
+            raise ValueError("Закрытый ключ не соответствует сертификату")
+        return pem
+
+    def check_installed(self, path, role):
+        """Validate existing credentials without generating or replacing any files."""
+        self.check_local(path, role)
+        peer = self.credential(path / "peer.pem").read_text(encoding="ascii")
+        self.validate_cert(peer, "client" if role == "server" else "server")
 
     def validate_cert(self, pem, role):
         kind = "gost" if self.group == "-" else "hybrid"

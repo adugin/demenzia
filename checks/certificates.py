@@ -9,6 +9,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
 import profiles
+import manage
 
 if os.geteuid() == 0:
     raise SystemExit("Run the offline certificate check as a regular user")
@@ -45,9 +46,29 @@ with tempfile.TemporaryDirectory() as tmp:
                     reject(other, pem, role)
         for role, remote in (("client", "server"), ("server", "client")):
             local = base / name / role
+            pin = local / "peer.pem"
+            try:
+                profile.check_installed(local, role)
+            except ValueError:
+                assert not pin.exists()
+            else:
+                raise AssertionError("Missing peer pin accepted")
+            peer = (base / name / remote / "local.pem").read_text(encoding="ascii")
+            pin.write_bytes(manage.check_pin(local, peer, profile, remote))
+            profile.check_installed(local, role)
+            key = local / "key.pem"
+            key.chmod(0o640)
+            try:
+                profile.check_installed(local, role)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Group-readable key accepted")
+            finally:
+                key.chmod(0o600)
             stream = io.BytesIO()
             profiles.write_credentials(stream, (local / "local.pem", local / "key.pem",
-                                                base / name / remote / "local.pem"))
+                                                pin))
             credentials = stream.getvalue()
             cmd = [checker, profile.suite, profile.group, role]
             subprocess.run(cmd, input=credentials, env=profile.env, check=True)
