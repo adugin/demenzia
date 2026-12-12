@@ -157,20 +157,9 @@ static int receive_tun(void) {
     return fd;
 }
 
-int main(int argc, char **argv) {
-    /* Supervisor supplies mode, TCP descriptor, sealed credentials,
-     * inner client IP, suite and group. No file names or private keys in argv. */
-    REQUIRE(argc == 7 && geteuid() != 0);
-    REQUIRE(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
-    REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
-    signal(SIGPIPE, SIG_IGN);
-    alarm(15);
-    bool server = !strcmp(argv[1], "server");
-    REQUIRE(server || !strcmp(argv[1], "client"));
-    int tcp = atoi(argv[2]);
-    uint32_t ip;
-    REQUIRE(inet_pton(AF_INET, argv[4], &ip) == 1);
-    const char *suite = argv[5], *group = argv[6];
+/* All credential and suite checks run before any TLS I/O. */
+static SSL_CTX *session_context(const char *suite, const char *group, bool server,
+                                int credentials, X509 **pinned) {
     bool pq = strcmp(group, "-") != 0;
     int slot = pq ? (!strcmp(group, "SecP384r1MLKEM1024") ? 3 : 1) :
                     (!strcmp(suite, "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC") ? 4 : 5);
@@ -193,7 +182,7 @@ int main(int argc, char **argv) {
                 !strcmp(suite, "GOST2012-MAGMA-MAGMAOMAC"));
         REQUIRE(SSL_CTX_set_cipher_list(ctx, suite));
     }
-    BIO *bio = BIO_new_fd(atoi(argv[3]), BIO_CLOSE);
+    BIO *bio = BIO_new_fd(credentials, BIO_CLOSE);
     REQUIRE(bio);
     X509 *local = PEM_read_bio_X509(bio, NULL, NULL, NULL);
     EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
@@ -207,6 +196,28 @@ int main(int argc, char **argv) {
     REQUIRE(X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), peer));
     SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
     SSL_CTX_set_verify_depth(ctx, 0);
+    *pinned = peer;
+    return ctx;
+}
+
+int main(int argc, char **argv) {
+    /* Supervisor supplies mode, TCP descriptor, sealed credentials,
+     * inner client IP, suite and group. No file names or private keys in argv. */
+    REQUIRE(argc == 7 && geteuid() != 0);
+    REQUIRE(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
+    REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
+    signal(SIGPIPE, SIG_IGN);
+    alarm(15);
+    bool server = !strcmp(argv[1], "server");
+    REQUIRE(server || !strcmp(argv[1], "client"));
+    int tcp = atoi(argv[2]);
+    uint32_t ip;
+    REQUIRE(inet_pton(AF_INET, argv[4], &ip) == 1);
+    const char *suite = argv[5], *group = argv[6];
+    bool pq = strcmp(group, "-") != 0;
+    X509 *peer = NULL;
+    SSL_CTX *ctx = session_context(suite, group, server, atoi(argv[3]), &peer);
+    int version = pq ? TLS1_3_VERSION : TLS1_2_VERSION;
     SSL *ssl = SSL_new(ctx);
     REQUIRE(ssl && SSL_set_fd(ssl, tcp));
     REQUIRE((server ? SSL_accept(ssl) : SSL_connect(ssl)) == 1);

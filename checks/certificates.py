@@ -1,6 +1,7 @@
 """Local certificate policy checks. Only temporary keys, no network or services."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -19,6 +20,12 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("pq.cnf", "gost.cnf"):
         (base / name).symlink_to(root / "src" / name)
 
+    checker = base / "context"
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+                    "-ffunction-sections", "-Wl,--gc-sections", "-I", str(runtime / "include"),
+                    root / "checks/context.c", "-L", runtime / "lib", "-lssl", "-lcrypto",
+                    "-o", checker], check=True)
+
     def reject(profile, cert, role):
         try:
             profile.validate_cert(cert, role)
@@ -35,7 +42,13 @@ with tempfile.TemporaryDirectory() as tmp:
             for other in profiles.PROFILES.values():
                 if other != profile:
                     reject(other, pem, role)
-        print(f"{name}: both roles validated")
+        for role, remote in (("client", "server"), ("server", "client")):
+            local = base / name / role
+            credentials = b"\n".join(file.read_bytes() for file in (
+                local / "local.pem", local / "key.pem", base / name / remote / "local.pem"))
+            subprocess.run([checker, profile.suite, profile.group, role],
+                           input=credentials, env=profile.env, check=True)
+        print(f"{name}: both roles and TLS contexts validated")
 
     for name, alg, params in (("kuz", "gost2012_256", "paramset:TCA"),
                               ("kuz", "gost2012_512", "paramset:B"),
