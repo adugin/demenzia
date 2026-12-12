@@ -41,9 +41,8 @@ def admin(action, *args, data=None):
         return json.loads(response.stdout)
 
 
-def provision(host, user, ssh_port, dns, names, progress=print):
-    import shlex
-    host, dns = public_ip(host), public_ip(dns)
+def gateway(host, user, ssh_port, names):
+    host = public_ip(host)
     if not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", user) or not 1 <= int(ssh_port) <= 65535:
         raise ValueError("Проверьте имя пользователя и порт SSH")
     if not names or not set(names) <= PROFILES.keys():
@@ -53,6 +52,22 @@ def provision(host, user, ssh_port, dns, names, progress=print):
            "-oUpdateHostKeys=no", "-oForwardAgent=no", "-oConnectTimeout=10",
            "-oServerAliveInterval=20", "-p", str(int(ssh_port)), f"{user}@{host}"]
     root = "" if user == "root" else "sudo -n "
+    return ssh, root
+
+
+def remote(action, host, user, ssh_port, names):
+    if action not in ("start", "stop"):
+        raise ValueError("Неверное действие")
+    ssh, root = gateway(host, user, ssh_port, names)
+    units = " ".join(f"demenzia-server@{name}.service" for name in names)
+    subprocess.run(ssh + [root + f"systemctl {action} {units}"], check=True,
+                   timeout=150, stdin=subprocess.DEVNULL)
+
+
+def provision(host, user, ssh_port, dns, names, progress=print):
+    import shlex
+    host, dns = public_ip(host), public_ip(dns)
+    ssh, root = gateway(host, user, ssh_port, names)
     progress("Проверка ключа SSH и прав на сервере")
     subprocess.run(ssh + [root + "true"], check=True, timeout=30, stdin=subprocess.DEVNULL)
     progress("Создание локальных ключей")
@@ -83,10 +98,18 @@ def main():
     start = actions.add_parser("connect")
     start.add_argument("profile", choices=PROFILES)
     start.add_argument("--confirm-full-tunnel", required=True, action="store_true")
+    manage = actions.add_parser("gateway")
+    manage.add_argument("operation", choices=["start", "stop"])
+    manage.add_argument("host", type=public_ip)
+    manage.add_argument("--user", required=True)
+    manage.add_argument("--ssh-port", type=int, default=22)
+    manage.add_argument("profiles", choices=PROFILES, nargs="+")
     actions.add_parser("disconnect")
     args = parser.parse_args()
     if args.action == "install":
         provision(args.host, args.user, args.ssh_port, args.dns, args.profiles)
+    elif args.action == "gateway":
+        remote(args.operation, args.host, args.user, args.ssh_port, args.profiles)
     elif args.action == "connect":
         admin("connect", args.profile)
     elif args.action == "disconnect":

@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from client import admin, provision
+from client import admin, provision, remote
 from profiles import PROFILES
 
 ORDER = ("kuz", "magma", "x768", "p768", "p1024")
@@ -109,19 +109,34 @@ def show():
             submit(lambda: provision(*args, names, lambda m: events.put(("update", m))),
                    "Профили установлены. Серверные службы остановлены")
 
+    def server(action):
+        host, user, port = [f.get().strip() for f in fields[:3]]
+        names = [n for n in ORDER if choices[n].get()]
+        verb = "Запустить" if action == "start" else "Остановить"
+        if messagebox.askyesno("Службы сервера", f"{verb} выбранные службы VPN на {host}?\n"
+                               "Операция меняет пересылку IPv4 на выделенном сервере.",
+                               default="no"):
+            submit(lambda: remote(action, host, user, port, names),
+                   "Команда выполнена на сервере")
+
     def button(parent, title, action, secondary=False):
         return tk.Button(parent, text=title, command=action, relief="flat", padx=15,
                          pady=9, bg=PAPER if secondary else GREEN, fg=INK if secondary else "white")
 
     actions = tk.Frame(session, bg="white")
     actions.pack(fill="x", pady=(22, 0))
+    gateway_actions = tk.Frame(setup, bg="white")
+    gateway_actions.pack(fill="x", pady=(14, 0))
     buttons = [button(actions, "Подключить", connect),
                button(actions, "Отключить", lambda: submit(lambda: admin("disconnect"),
                       "Блокировка снята"), True),
-               button(setup, "Установить профили", install)]
+               button(gateway_actions, "Установить", install),
+               button(gateway_actions, "Запустить службы", lambda: server("start"), True),
+               button(gateway_actions, "Остановить", lambda: server("stop"), True)]
     buttons[0].pack(side="left")
     buttons[1].pack(side="left", padx=10)
-    buttons[2].pack(anchor="w", pady=(14, 0))
+    for b in buttons[2:]:
+        b.pack(side="left", padx=(0, 6))
     footer = label(page, message, 10, MUTED)
     footer.configure(wraplength=545, justify="left")
     footer.grid(row=2, sticky="ew", pady=(14, 0))
