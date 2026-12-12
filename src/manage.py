@@ -7,50 +7,88 @@ import re
 import ssl
 import sys
 import tempfile
+import subprocess
 
 sys.path.insert(0, "/opt/demenzia")
-from profiles import ETC, PROFILES, public_ip
+from profiles import ETC, PROFILES, public_ip, read_message
 import network as net
 
 
 def save(file, data):
-    with tempfile.NamedTemporaryFile(dir=file.parent, mode="w", delete=False) as out:
-        out.write(data)
-    os.replace(out.name, file)
+    with tempfile.NamedTemporaryFile(dir=file.parent, mode="wb", delete=False) as out:
+        temp = Path(out.name)
+        try:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(temp, file)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
-def pin(path, cert, profile, peer_role):
-    if not re.fullmatch(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
-                        r"-----END CERTIFICATE-----\n", cert):
+def commit_files(changes):
+    """Rollback already replaced files on ordinary I/O errors under the admin lock."""
+    previous = {}
+    try:
+        for file, data in changes.items():
+            old = file.read_bytes() if file.exists() else None
+            if old != data:
+                save(file, data)
+                previous[file] = old
+    except BaseException:
+        for file, old in reversed(previous.items()):
+            if old is None:
+                file.unlink(missing_ok=True)
+            else:
+                save(file, old)
+        raise
+
+
+def check_pin(path, cert, profile, peer_role):
+    if not isinstance(cert, str) or not re.fullmatch(
+            r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
+            r"-----END CERTIFICATE-----\n", cert):
         raise ValueError("Некорректный сертификат")
-    ssl.PEM_cert_to_DER_cert(cert)
+    if ssl.DER_cert_to_PEM_cert(ssl.PEM_cert_to_DER_cert(cert)) != cert:
+        raise ValueError("Нестандартный формат PEM")
     profile.validate_cert(cert, peer_role)
     file = path / "peer.pem"
-    if file.exists() and file.read_text() != cert:
+    if file.exists() and file.read_text(encoding="ascii") != cert:
         raise ValueError("Сертификат изменился. Автоматическая замена запрещена")
-    save(file, cert)
+    return cert.encode("ascii")
 
 
 def enroll(command, request):
+    if not isinstance(request, dict) or not request or not request.keys() <= PROFILES.keys():
+        raise ValueError("Неверный набор профилей")
     role = "server" if command == "register" else "client"
-    result = {}
+    result, changes = {}, {}
     for name, item in request.items():
         profile = PROFILES[name]
         path = ETC / role / name
         endpoint = path / "endpoint.json"
+        if command == "register":
+            changes[path / "peer.pem"] = check_pin(path, item, profile, "client")
+            continue
         if command == "bind":
-            if not (path / "local.pem").is_file():
-                raise ValueError("Нет локального сертификата")
+            if not isinstance(item, dict) or set(item) != {"host", "dns", "cert"}:
+                raise ValueError("Неверные данные профиля")
+            if not all((path / f).is_file() for f in ("local.pem", "key.pem")):
+                raise ValueError("Нет локальной пары ключа и сертификата")
             host, dns = public_ip(item["host"]), public_ip(item["dns"])
-            pin(path, item["cert"], profile, "server")
-            save(endpoint, json.dumps({"host": host, "dns": dns}))
+            changes[path / "peer.pem"] = check_pin(path, item["cert"], profile, "server")
+            changes[endpoint] = json.dumps({"host": host, "dns": dns}).encode("ascii")
         else:
-            if command == "prepare" and endpoint.exists():
-                if json.loads(endpoint.read_text())["host"] != public_ip(item):
-                    raise ValueError("Профиль уже связан с другим сервером")
-            result[name] = profile.identity(path, role)
-            if command == "register":
-                pin(path, item, profile, "client")
+            host = public_ip(item)
+        if endpoint.exists() and json.loads(endpoint.read_bytes())["host"] != host:
+            raise ValueError("Профиль уже связан с другим сервером")
+
+    # No pins or endpoint changes until all requested identities are valid.
+    for name in request:
+        pem = PROFILES[name].identity(ETC / role / name, role)
+        if command != "bind":
+            result[name] = pem
+    commit_files(changes)
     print(json.dumps(result))
 
 
@@ -62,7 +100,7 @@ def main(args):
     with open("/run/demenzia-admin.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if action in {"prepare", "register", "bind"}:
-            enroll(action, json.loads(sys.stdin.buffer.read(65536)))
+            enroll(action, read_message(sys.stdin.buffer))
         elif action == "connect":
             name, = rest
             if name not in PROFILES or not (ETC / "client" / name / "endpoint.json").exists():
@@ -79,7 +117,6 @@ def main(args):
 
 
 def control(action, name):
-    import subprocess
     subprocess.run(["/usr/bin/systemctl", action, f"demenzia-client@{name}.service"],
                    check=True, timeout=100)
 
