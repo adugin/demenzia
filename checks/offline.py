@@ -29,6 +29,15 @@ class Provisioning(unittest.TestCase):
             with self.assertRaises(ValueError):
                 client.gateway("9.9.9.9", "operator", 22, names)
 
+    def test_registration_reply_limits(self):
+        # Only local helper processes writing fixed data to stdout.
+        cmd = [sys.executable, "-IB", "-c"]
+        self.assertEqual(client.registration_reply(cmd + ['print("{}")'], {}), {})
+        with self.assertRaises(ValueError):
+            client.registration_reply(cmd + ['print("x" * 70000)'], {})
+        with self.assertRaises(client.subprocess.TimeoutExpired):
+            client.registration_reply(cmd + ['import time; time.sleep(10)'], {}, timeout=0.1)
+
     def test_bundle_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(client, "BASE", Path(tmp)):
             for name in client.SERVER_FILES:
