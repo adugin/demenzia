@@ -1,0 +1,10 @@
+[Unit]
+Description=DemenziaVPN dedicated gateway forwarding
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=demenzia-forward
+ExecStart=/bin/bash /opt/demenzia/forward.sh start
+ExecStop=/bin/bash /opt/demenzia/forward.sh stop
