@@ -11,7 +11,8 @@ case $1 in
 esac
 prefix=/opt/demenzia
 runtime=build/runtime
-if systemctl list-units --state=active,activating --no-legend 'demenzia-*@*.service' | grep -q .; then
+sessions=$(systemctl list-units --state=active,activating,deactivating --no-legend 'demenzia-*@*.service')
+if [[ -n $sessions ]]; then
     echo 'Stop active sessions before updating' >&2
     exit 1
 fi
@@ -19,6 +20,8 @@ if ! getent passwd demenzia >/dev/null; then
     useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin demenzia
 fi
 [[ $(id -u demenzia) != 0 && $(id -gn demenzia) == demenzia ]]
+[[ $(getent passwd demenzia | cut -d: -f6-7) == /nonexistent:/usr/sbin/nologin ]]
+[[ ! -L "$prefix" && ! -L /etc/demenzia ]]
 install -d -m700 /etc/demenzia "/etc/demenzia/$1"
 install -d -m755 "$prefix"/{bin,lib/engines-3,ssl,scripts,src,units}
 install -m755 "$runtime/bin/"{demenzia-transport,openssl} "$prefix/bin/"

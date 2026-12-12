@@ -49,6 +49,7 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
     REQUIRE(fcntl(tun, F_SETFL, O_NONBLOCK) == 0);
     unsigned char in[MTU+2], out[MTU+3];
     size_t have = 0, want = 2, queued = 0;
+    bool writing = false;
     time_t rx = now(), tx = rx;
     for (;;) {
         time_t t = now();
@@ -58,11 +59,11 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
             queued = 2;
         }
         struct pollfd fds[] = {
-            {fd, POLLIN | (queued ? POLLOUT : 0), 0},
+            {fd, (writing ? 0 : POLLIN) | (queued ? POLLOUT : 0), 0},
             {tun, queued ? 0 : POLLIN, 0},
             {STDIN_FILENO, POLLIN, 0}
         };
-        int rc = poll(fds, 3, SSL_pending(ssl) ? 0 : 1000);
+        int rc = poll(fds, 3, !writing && SSL_pending(ssl) ? 0 : 1000);
         if (rc < 0 && errno == EINTR) continue;
         REQUIRE(rc >= 0);
         if (fds[2].revents) return; /* supervisor exited or disconnected */
@@ -82,9 +83,11 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
             if (n > 0) {
                 REQUIRE((size_t)n == queued);
                 queued = 0;
+                writing = false;
                 tx = now();
             } else {
                 REQUIRE(SSL_get_error(ssl, n) == SSL_ERROR_WANT_WRITE);
+                writing = true;
                 continue; /* retry with identical buffer */
             }
         }

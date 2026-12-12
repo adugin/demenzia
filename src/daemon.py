@@ -113,7 +113,7 @@ def serve(listener, profile, tun, path):
 def server(name):
     profile = PROFILES[name]
     path = ETC / "server" / name
-    if not (path / "peer.pem").is_file():
+    if not all((path / file).is_file() for file in ("key.pem", "local.pem", "peer.pem")):
         raise RuntimeError("Сначала зарегистрируйте клиента")
     if Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
         raise RuntimeError("На сервере отключена пересылка IPv4")
