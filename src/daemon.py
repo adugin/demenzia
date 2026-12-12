@@ -8,6 +8,7 @@ import selectors
 import signal
 import socket
 import sys
+import time
 from subprocess import TimeoutExpired
 
 sys.path.insert(0, "/opt/demenzia")
@@ -36,10 +37,11 @@ def client(name):
         net.preflight()
         if any(device == net.IFACE for _, device in socket.if_nameindex()):
             raise RuntimeError("Интерфейс уже занят")
+        # Install the fail-closed policy before activating a new interface.
+        guard = net.Firewall(net.GUARD)
+        guard.install(net.guard_rules(host, profile.port, dns))
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
-        # Fail closed even on handshake failure. Disconnect removes the lock.
-        net.run("nft", "-f", "-", data=net.guard_rules(host, profile.port, dns))
         sock = stack.enter_context(socket.socket())
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, net.MARK)
         sock.settimeout(10)
@@ -51,16 +53,18 @@ def client(name):
             raise RuntimeError("Ошибка взаимной аутентификации")
         stack.callback(net.run, "resolvectl", "revert", net.IFACE, check=False)
         net.route(dns)
+        net.verify_route(host, dns)
+        guard.verify()
         worker.grant(tun)
         if worker.channel.recv(2) != b"A":
             raise RuntimeError("Интерфейс не принят транспортом")
         ready()
         while worker.process.poll() is None:
             try:
-                worker.process.wait(timeout=10)
+                worker.process.wait(timeout=5)
             except TimeoutExpired:
-                net.run("nft", "list", "table", "inet", net.GUARD)
-                net.run("systemctl", "is-active", "--quiet", "systemd-resolved.service")
+                guard.verify()
+                net.verify_route(host, dns)
         raise RuntimeError("Канал закрыт. Для снятия блокировки нажмите «Отключить»")
 
 
@@ -114,14 +118,19 @@ class Admission:
             self.discard(worker)
 
 
-def serve(listener, profile, tun, path):
+def serve(listener, profile, tun, path, firewall):
     listener.setblocking(False)
     with selectors.DefaultSelector() as events:
         events.register(listener, selectors.EVENT_READ)
         with contextlib.closing(Admission(events, tun)) as admission:
+            firewall.verify()
             ready()
+            next_check = time.monotonic() + 5
             while True:
-                for key, _ in events.select():
+                if time.monotonic() >= next_check:
+                    firewall.verify()
+                    next_check = time.monotonic() + 5
+                for key, _ in events.select(max(0, next_check - time.monotonic())):
                     if key.fileobj is not listener:
                         admission.update(key.data)
                         continue
@@ -147,12 +156,18 @@ def server(name):
         listener = stack.enter_context(socket.socket())
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("0.0.0.0", profile.port))
-        tun = net.tunnel(f"dmzs{profile.slot}", profile.gateway, profile.client)
+        device = f"dmzs{profile.slot}"
+        if any(name == device for _, name in socket.if_nameindex()):
+            raise RuntimeError("Серверный интерфейс уже занят")
+        firewall = net.Firewall(f"demenzia_s{profile.slot}")
+        if firewall.marker.exists():
+            firewall.remove()
+        firewall.install(net.server_rules(profile))
+        stack.callback(firewall.remove)
+        tun = net.tunnel(device, profile.gateway, profile.client)
         stack.callback(os.close, tun)
-        net.run("nft", "-f", "-", data=net.server_rules(profile))
-        stack.callback(net.run, "nft", "delete", "table", "inet", f"demenzia_s{profile.slot}")
         listener.listen(32)
-        serve(listener, profile, tun, path)
+        serve(listener, profile, tun, path, firewall)
 
 
 if __name__ == "__main__":
