@@ -218,5 +218,25 @@ class Gateway(unittest.TestCase):
                 network.server_rules(profiles.PROFILES["kuz"], dev)
 
 
+class Status(unittest.TestCase):
+    def test_guard_can_outlive_service(self):
+        states = ["inactive"] * len(profiles.PROFILES)
+        self.assertIn("Отключить", client.session_status(states, True))
+        states[0] = "active"
+        self.assertNotIn("Подключено", client.session_status(states, False))
+        self.assertIn("Подключено", client.session_status(states, True))
+        states[1] = "active"
+        self.assertNotIn("Подключено", client.session_status(states, True))
+
+    def test_worker_uses_private_descriptor_only_after_admission(self):
+        with patch.object(profiles.socket, "send_fds", return_value=1) as grant:
+            worker = profiles.Worker(Mock(), Mock())
+            worker.channel.recv.return_value = b"R"
+            self.assertTrue(worker.authenticated())
+            grant.assert_not_called()
+            worker.grant(11)
+            grant.assert_called_once_with(worker.channel, [b"G"], [11])
+
+
 if __name__ == "__main__":
     unittest.main()

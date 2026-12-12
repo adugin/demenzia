@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from client import admin, provision, remote
+from client import admin, local_status, provision, remote
 from profiles import PROFILES
 
 ORDER = tuple(PROFILES)
@@ -89,7 +89,10 @@ def show(preview=False):
                 events.put(("done", success))
             except subprocess.CalledProcessError as exc:
                 cmd = str(exc.cmd[0]).split("/")[-1]
-                events.put(("done", f"Ошибка {cmd} ({exc.returncode}). Проверьте права и журнал служб."))
+                message = f"Ошибка {cmd} ({exc.returncode}). Проверьте права и журнал служб."
+                if cmd == "pkexec" and "connect" in exc.cmd:
+                    message += " Если сеть заблокирована, нажмите «Отключить»."
+                events.put(("done", message))
             except Exception as exc:
                 events.put(("done", str(exc)[:140]))
         threading.Thread(target=work, daemon=True).start()
@@ -145,6 +148,10 @@ def show(preview=False):
         nonlocal busy
         while not events.empty():
             kind, value = events.get()
+            if kind == "status":
+                status.set(value)
+                root.after(4000, start_refresh)
+                continue
             message.set(value)
             if kind == "done":
                 busy = False
@@ -152,24 +159,10 @@ def show(preview=False):
                     b.configure(state="normal")
         root.after(200, poll)
 
-    def refresh():
-        try:
-            states = subprocess.run(["systemctl", "is-active",
-                                     *[f"demenzia-client@{n}.service" for n in ORDER]],
-                                    text=True, capture_output=True, timeout=2).stdout.splitlines()
-            if len(states) != len(ORDER):
-                status.set("Статус неизвестен")
-            elif "active" in states:
-                status.set("Подключено · " + ORDER[states.index("active")])
-            elif "failed" in states:
-                status.set("Сбой · проверьте блокировку")
-            elif "activating" in states:
-                status.set("Подключение…")
-            else:
-                status.set("Нет подключения")
-        except (OSError, subprocess.TimeoutExpired):
-            status.set("Статус неизвестен")
-        root.after(4000, refresh)
+    def start_refresh():
+        def read_status():
+            events.put(("status", local_status()))
+        threading.Thread(target=read_status, daemon=True).start()
 
     root.protocol("WM_DELETE_WINDOW", lambda: None if busy else root.destroy())
     poll()
@@ -179,5 +172,5 @@ def show(preview=False):
         status.set("Предпросмотр")
         message.set("Действия с сервером и сетью отключены")
     else:
-        refresh()
+        start_refresh()
     root.mainloop()
