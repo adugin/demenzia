@@ -1,6 +1,7 @@
 """Shared profile registry and unprivileged TLS worker launcher."""
 import fcntl
 import ipaddress
+import hmac
 import os
 from pathlib import Path
 import socket
@@ -51,6 +52,7 @@ class Profile:
                 private, public = Path(tmp) / key.name, Path(tmp) / cert.name
                 self.openssl("genpkey", "-algorithm", *args, "-out", private)
                 self.openssl("req", "-new", "-x509", "-key", private, "-days", "365",
+                             *([] if self.group == "-" else ["-sha384"]),
                              "-subj", f"/CN=DemenziaVPN-{role}-{self.slot}",
                              "-addext", "basicConstraints=critical,CA:FALSE",
                              "-addext", "extendedKeyUsage=" + role + "Auth",
@@ -60,21 +62,24 @@ class Profile:
                 public.replace(cert)
         else:
             self.validate_cert(cert.read_text(encoding="ascii"), role)
+            if not hmac.compare_digest(self.openssl("pkey", "-in", key, "-pubout"),
+                                       self.openssl("x509", "-in", cert, "-pubkey", "-noout")):
+                raise ValueError("Закрытый ключ не соответствует сертификату")
         return cert.read_text(encoding="ascii")
 
     def validate_cert(self, pem, role):
         kind = "gost" if self.group == "-" else "hybrid"
         drop = (dict(user="demenzia", group="demenzia", extra_groups=[])
                 if os.geteuid() == 0 else {})
-        result = subprocess.run([BASE / "bin/demenzia-certcheck", kind, role],
+        result = subprocess.run([BASE / "bin/demenzia-certcheck", kind, role, str(self.slot)],
                                 env=self.env, input=pem.encode("ascii"), timeout=10,
                                 cwd="/", **drop)
         if result.returncode:
             raise ValueError(f"Проверьте срок, роль и параметры сертификата для {self.title}")
 
     def openssl(self, *args):
-        subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+        return subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True).stdout
 
     def spawn(self, role, sock, tun, path):
         sock.setblocking(True)

@@ -133,6 +133,8 @@ int main(int argc, char **argv) {
     REQUIRE(inet_pton(AF_INET, argv[5], &ip) == 1);
     const char *suite = argv[6], *group = argv[7];
     bool pq = strcmp(group, "-") != 0;
+    int slot = pq ? (!strcmp(group, "SecP384r1MLKEM1024") ? 3 : 1) :
+                    (!strcmp(suite, "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC") ? 4 : 5);
     int version = pq ? TLS1_3_VERSION : TLS1_2_VERSION;
     REQUIRE(OPENSSL_init_ssl(OPENSSL_INIT_LOAD_CONFIG, NULL));
     SSL_CTX *ctx = SSL_CTX_new(TLS_method());
@@ -158,7 +160,7 @@ int main(int argc, char **argv) {
     EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
     X509 *peer = PEM_read_bio_X509(bio, NULL, NULL, NULL);
     BIO_free(bio);
-    REQUIRE(valid_identity(local, pq, server) && valid_identity(peer, pq, !server));
+    REQUIRE(valid_identity(local, pq, server, slot) && valid_identity(peer, pq, !server, slot));
     REQUIRE(key && SSL_CTX_use_certificate(ctx, local) &&
             SSL_CTX_use_PrivateKey(ctx, key) && SSL_CTX_check_private_key(ctx));
     EVP_PKEY_free(key);

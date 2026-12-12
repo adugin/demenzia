@@ -1,5 +1,7 @@
 #pragma once
 #include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
@@ -23,14 +25,44 @@ static bool gost_512a(X509 *cert) {
     return ok;
 }
 
-static bool valid_identity(X509 *cert, bool hybrid, bool server) {
-    if (!cert || X509_cmp_current_time(X509_get0_notBefore(cert)) >= 0 ||
+/* These are dedicated, self-signed end-entity credentials, not general
+ * trust anchors. One role and profile per credential, even within a suite family. */
+static bool matches_role(X509 *cert, bool server, int slot) {
+    char expected[64];
+    int len = snprintf(expected, sizeof(expected), "DemenziaVPN-%s-%d",
+                       server ? "server" : "client", slot);
+    X509_NAME *name = X509_get_subject_name(cert);
+    if (len <= 0 || (size_t)len >= sizeof(expected) ||
+        X509_NAME_cmp(name, X509_get_issuer_name(cert)) != 0 ||
+        X509_NAME_entry_count(name) != 1 ||
+        X509_NAME_get_index_by_NID(name, NID_commonName, -1) != 0) return false;
+    ASN1_STRING *cn = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, 0));
+    if (!cn || ASN1_STRING_length(cn) != len ||
+        memcmp(ASN1_STRING_get0_data(cn), expected, (size_t)len)) return false;
+
+    int critical = -1;
+    BASIC_CONSTRAINTS *bc = X509_get_ext_d2i(cert, NID_basic_constraints, &critical, NULL);
+    bool ok = bc && critical == 1 && !bc->ca && !bc->pathlen;
+    BASIC_CONSTRAINTS_free(bc);
+    EXTENDED_KEY_USAGE *usage = X509_get_ext_d2i(cert, NID_ext_key_usage, NULL, NULL);
+    ok = ok && usage && sk_ASN1_OBJECT_num(usage) == 1 &&
+         OBJ_obj2nid(sk_ASN1_OBJECT_value(usage, 0)) ==
+             (server ? NID_server_auth : NID_client_auth);
+    EXTENDED_KEY_USAGE_free(usage);
+    return ok;
+}
+
+static bool valid_identity(X509 *cert, bool hybrid, bool server, int slot) {
+    if (!cert || !matches_role(cert, server, slot) ||
+        X509_cmp_current_time(X509_get0_notBefore(cert)) >= 0 ||
         X509_cmp_current_time(X509_get0_notAfter(cert)) <= 0) return false;
     EVP_PKEY *key = X509_get0_pubkey(cert);
     if (!key) return false;
     if (hybrid) {
         char group[64];
-        if (!EVP_PKEY_is_a(key, "EC") ||
+        int sig = X509_get_signature_nid(cert);
+        if ((sig != NID_ecdsa_with_SHA384 && sig != NID_ecdsa_with_SHA256) ||
+            !EVP_PKEY_is_a(key, "EC") ||
             !EVP_PKEY_get_group_name(key, group, sizeof(group), NULL) ||
             OBJ_txt2nid(group) != NID_secp384r1) return false;
     } else if (EVP_PKEY_get_id(key) != NID_id_GostR3410_2012_512 ||
