@@ -1,0 +1,100 @@
+"""Self-hosted gateway provisioning. No tunnel is opened by setup."""
+import argparse
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+
+sys.path.insert(0, "/opt/demenzia")
+from profiles import BASE, PROFILES, public_ip
+
+SETUP = """set -eu
+umask 077
+dir=$(mktemp -d /var/tmp/demenzia.XXXXXXXX)
+trap 'rm -rf -- "$dir"' EXIT
+cd "$dir"
+tar --no-same-owner -xf -
+umask 022
+bash scripts/bootstrap.sh
+"""
+
+
+def bundle():
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w") as archive:
+        for folder in ("src", "scripts", "units"):
+            for file in sorted((BASE / folder).iterdir()):
+                if file.is_file() and not file.is_symlink():
+                    archive.add(file, arcname=str(file.relative_to(BASE)))
+        archive.add(BASE / "LICENSE", arcname="LICENSE")
+    return data.getvalue()
+
+
+def admin(action, *args, data=None):
+    cmd = ["/usr/bin/pkexec", "/usr/bin/python3", "-IB", str(BASE / "manage.py"), action, *args]
+    response = subprocess.run(cmd, check=True, timeout=180, capture_output=True,
+                              input=json.dumps(data).encode())
+    if data is not None:
+        return json.loads(response.stdout)
+
+
+def provision(host, user, ssh_port, dns, names, progress=print):
+    import shlex
+    host, dns = public_ip(host), public_ip(dns)
+    if not re.fullmatch("[a-z_][a-z0-9_-]{0,30}", user) or not 1 <= int(ssh_port) <= 65535:
+        raise ValueError("Проверьте имя пользователя и порт SSH")
+    if not names or not set(names) <= PROFILES.keys():
+        raise ValueError("Выберите профили")
+    ssh = ["/usr/bin/ssh", "-F", "/dev/null", "-T", "-oBatchMode=yes",
+           "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
+           "-oUpdateHostKeys=no", "-oForwardAgent=no", "-oConnectTimeout=10",
+           "-oServerAliveInterval=20", "-p", str(int(ssh_port)), f"{user}@{host}"]
+    root = "" if user == "root" else "sudo -n "
+    progress("Проверка ключа SSH и прав на сервере")
+    subprocess.run(ssh + [root + "true"], check=True, timeout=30, stdin=subprocess.DEVNULL)
+    progress("Создание локальных ключей")
+    certs = admin("prepare", data=dict.fromkeys(names, host))
+    progress("Сборка сервера и установка зависимостей")
+    subprocess.run(ssh + [root + "/bin/bash -c " + shlex.quote(SETUP)],
+                   input=bundle(), check=True, timeout=3600)
+    progress("Закрепление сертификатов")
+    result = subprocess.run(ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"],
+                            input=json.dumps(certs).encode(), check=True, timeout=120,
+                            stdout=subprocess.PIPE)
+    peers = json.loads(result.stdout)
+    if set(peers) != set(names):
+        raise ValueError("Сервер вернул другой список профилей")
+    admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
+    progress("Установка завершена. Службы остановлены")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="demenzia")
+    actions = parser.add_subparsers(dest="action")
+    install = actions.add_parser("install")
+    install.add_argument("host", type=public_ip)
+    install.add_argument("--user", required=True)
+    install.add_argument("--ssh-port", type=int, default=22)
+    install.add_argument("--dns", type=public_ip, required=True)
+    install.add_argument("profiles", choices=PROFILES, nargs="+")
+    start = actions.add_parser("connect")
+    start.add_argument("profile", choices=PROFILES)
+    start.add_argument("--confirm-full-tunnel", required=True, action="store_true")
+    actions.add_parser("disconnect")
+    args = parser.parse_args()
+    if args.action == "install":
+        provision(args.host, args.user, args.ssh_port, args.dns, args.profiles)
+    elif args.action == "connect":
+        admin("connect", args.profile)
+    elif args.action == "disconnect":
+        admin("disconnect")
+    else:
+        from gui import show
+        show()
+
+
+if __name__ == "__main__":
+    main()

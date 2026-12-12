@@ -1,0 +1,43 @@
+#!/bin/bash
+# Requires root. No start, enable, networking or tunnel creation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $EUID == 0 ]]
+case $1 in
+    client) [[ $(uname -m) == aarch64 ]] ;;
+    server) [[ $(uname -m) == x86_64 && -f /etc/os-release ]]
+            grep -qx 'ID=ubuntu' /etc/os-release ;;
+    *) exit 2 ;;
+esac
+prefix=/opt/demenzia
+runtime=build/runtime
+if systemctl list-units --state=active,activating --no-legend 'demenzia-*@*.service' | grep -q .; then
+    echo 'Stop active sessions before updating' >&2
+    exit 1
+fi
+if ! getent passwd demenzia >/dev/null; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin demenzia
+fi
+[[ $(id -u demenzia) != 0 && $(id -gn demenzia) == demenzia ]]
+install -d -m700 /etc/demenzia "/etc/demenzia/$1"
+install -d -m755 "$prefix"/{bin,lib/engines-3,ssl,scripts,src,units}
+install -m755 "$runtime/bin/"{demenzia-transport,openssl} "$prefix/bin/"
+install -m644 "$runtime/lib/"{libcrypto.so.3,libssl.so.3} "$prefix/lib/"
+install -m644 "$runtime/lib/engines-3/gost.so" "$prefix/lib/engines-3/"
+install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf "$prefix/"
+install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
+if [[ $1 == server ]]; then
+    install -m644 scripts/forward.sh "$prefix/"
+    install -m644 units/demenzia-forward.service /etc/systemd/system/
+else
+    install -m644 src/{client,gui}.py "$prefix/"
+    install -m755 scripts/demenzia /usr/local/bin/
+    install -m644 units/DemenziaVPN.desktop /usr/share/applications/
+    # Ship only the source files needed to provision a new gateway.
+    install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/transport.c "$prefix/src/"
+    install -m644 scripts/{bootstrap,build,compile,forward,install}.sh "$prefix/scripts/"
+    install -m644 units/demenzia-{server@,forward}.service "$prefix/units/"
+    install -m644 LICENSE "$prefix/"
+fi
+systemctl daemon-reload
+echo "DemenziaVPN $1 installed (stopped)"
