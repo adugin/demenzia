@@ -6,7 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -14,6 +14,7 @@ import profiles
 import network
 import client
 import manage
+import daemon
 
 
 class Provisioning(unittest.TestCase):
@@ -74,6 +75,50 @@ class Provisioning(unittest.TestCase):
                                                    "cert": "unused"}})
             self.assertEqual((path / "endpoint.json").read_text(), original)
             self.assertFalse((path / "peer.pem").exists())
+
+
+class SessionAdmission(unittest.TestCase):
+    def setUp(self):
+        self.admission = daemon.Admission(Mock(), 42)
+        self.addCleanup(self.admission.close)
+
+    def pending(self):
+        worker = Mock()
+        profile = Mock()
+        profile.spawn.return_value = worker
+        self.admission.accept(None, profile, "test")
+        profile.spawn.assert_called_once_with("server", None, "test")
+        worker.grant.assert_not_called()
+        return worker
+
+    def test_only_one_grant_for_concurrent_ready_events(self):
+        first, second = self.pending(), self.pending()
+        self.admission.update(first)
+        self.admission.update(second)
+        first.grant.assert_called_once_with(42)
+        second.grant.assert_not_called()
+        second.close.assert_called_once()
+        self.assertIs(self.admission.active, first)
+        self.admission.update(first)
+        self.assertIsNone(self.admission.active)
+        first.grant.assert_called_once()
+
+    def test_failed_or_disappearing_handshake(self):
+        first, second = self.pending(), self.pending()
+        first.authenticated.return_value = False
+        self.admission.update(first)
+        first.grant.assert_not_called()
+        second.grant.side_effect = BrokenPipeError()
+        self.admission.update(second)
+        self.assertIsNone(self.admission.active)
+        self.assertFalse(self.admission.workers)
+
+    def test_concurrency_cap(self):
+        for _ in range(self.admission.LIMIT):
+            self.pending()
+        profile = Mock()
+        self.admission.accept(None, profile, "test")
+        profile.spawn.assert_not_called()
 
 
 if __name__ == "__main__":
