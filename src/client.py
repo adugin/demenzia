@@ -9,6 +9,7 @@ import sys
 import tarfile
 
 sys.path.insert(0, "/opt/demenzia")
+from network import Firewall, GUARD
 from profiles import BASE, PROFILES, public_ip, read_message
 
 SETUP = """set -eu
@@ -40,6 +41,35 @@ def bundle():
                 raise ValueError(f"Неверный файл установки: {name}")
             archive.add(file, arcname=name, recursive=False)
     return data.getvalue()
+
+
+def session_status(states, locked):
+    names = tuple(PROFILES)
+    if len(states) != len(names) or states.count("active") > 1:
+        return "Статус неизвестен"
+    if "activating" in states:
+        return "Подключение…"
+    if "deactivating" in states:
+        return "Отключение…"
+    if "active" in states:
+        if not locked:
+            return "Защита не подтверждена"
+        return "Подключено · " + names[states.index("active")]
+    if locked:
+        return "Блокировка · нажмите «Отключить»"
+    if "failed" in states:
+        return "Сбой подключения"
+    return "Нет подключения" if set(states) == {"inactive"} else "Статус неизвестен"
+
+
+def local_status():
+    try:
+        states = subprocess.run(["/usr/bin/systemctl", "is-active",
+                                 *[f"demenzia-client@{n}.service" for n in PROFILES]],
+                                text=True, capture_output=True, timeout=2).stdout.splitlines()
+        return session_status(states, Firewall(GUARD).marker.exists())
+    except (OSError, subprocess.TimeoutExpired):
+        return "Статус неизвестен"
 
 
 def admin(action, *args, data=None):
