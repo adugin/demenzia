@@ -13,8 +13,11 @@ from network import guard_rules, server_rules
 
 assert len({p.port for p in PROFILES.values()}) == len(PROFILES)
 assert len({p.client for p in PROFILES.values()}) == len(PROFILES)
-assert {p.group for p in PROFILES.values()} == {
-    "-", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"}
+assert tuple(PROFILES) == ("kuz", "magma", "p1024", "x768")
+assert [(p.port, p.group) for p in PROFILES.values() if p.group != "-"] == [
+    (46403, "SecP384r1MLKEM1024"), (46401, "X25519MLKEM768")]
+assert "экспериментальный" in PROFILES["x768"].title
+assert all(p.slot != 2 for p in PROFILES.values())
 assert {p.suite for p in PROFILES.values() if p.group == "-"} == {
     "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC", "GOST2012-MAGMA-MAGMAOMAC"}
 for bad in ("", "localhost", "::1", "10.0.0.42", "127.0.0.1", "224.0.0.1",
