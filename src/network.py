@@ -82,7 +82,9 @@ def route(dns):
 def unlock():
     # Only invoked on explicit disconnect, never on unexpected worker exit.
     if run("nft", "list", "table", "inet", GUARD, check=False).returncode:
-        run("nft", "list", "tables")
+        tables = run("nft", "list", "tables").stdout.splitlines()
+        if f"table inet {GUARD}" in tables:
+            raise RuntimeError("Не удалось снять блокировку")
         return
     if any(name == IFACE for _, name in socket.if_nameindex()):
         raise RuntimeError("Сначала остановите клиент")

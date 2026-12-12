@@ -35,12 +35,14 @@ class Profile:
     def env(self):
         return {"PATH": SAFE_PATH, "LD_LIBRARY_PATH": str(BASE / "lib"),
                 "OPENSSL_ENGINES": str(BASE / "lib/engines-3"),
-                "OPENSSL_CONF": str(BASE / "gost.cnf") if self.group == "-" else "/dev/null"}
+                "OPENSSL_CONF": str(BASE / ("gost.cnf" if self.group == "-" else "pq.cnf"))}
 
     def identity(self, path, role):
         """Generate the key only at its owner. Return public PEM."""
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         key, cert = path / "key.pem", path / "local.pem"
+        if key.exists() != cert.exists():
+            raise RuntimeError("Неполная пара ключа и сертификата")
         if not key.exists():
             args = (["gost2012_256", "-pkeyopt", "paramset:TCA"] if self.group == "-"
                     else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"])

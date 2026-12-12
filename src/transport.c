@@ -169,10 +169,25 @@ int main(int argc, char **argv) {
         REQUIRE(SSL_get_extms_support(ssl) == 1);
     }
     X509_free(peer);
+    /* A TLS 1.3 client can finish before the server has verified its
+     * certificate. Wait for explicit, authenticated slot admission. */
+    static const char accepted[] = "DemenziaVPN/1";
+    if (!server) {
+        char ack[sizeof(accepted)];
+        size_t received = 0;
+        while (received < sizeof(ack)) {
+            int n = SSL_read(ssl, ack + received, (int)(sizeof(ack) - received));
+            REQUIRE(n > 0);
+            received += n;
+        }
+        REQUIRE(!memcmp(ack, accepted, sizeof(ack)));
+    }
     REQUIRE(write(STDOUT_FILENO, "R", 1) == 1);
     char go;
     alarm(45);
     REQUIRE(read(STDIN_FILENO, &go, 1) == 1 && go == 'G');
+    if (server)
+        REQUIRE(SSL_write(ssl, accepted, sizeof(accepted)) == (int)sizeof(accepted));
     alarm(0);
     relay(ssl, tun, server, ip);
     SSL_free(ssl);
