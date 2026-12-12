@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import tempfile
 from dataclasses import dataclass
 
 BASE = Path("/opt/demenzia")
@@ -46,18 +47,22 @@ class Profile:
         if not key.exists():
             args = (["gost2012_256", "-pkeyopt", "paramset:TCA"] if self.group == "-"
                     else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"])
-            self.openssl("genpkey", "-algorithm", *args, "-out", key)
-        if not cert.exists():
-            self.openssl("req", "-new", "-x509", "-key", key, "-days", "365",
-                         "-subj", f"/CN=DemenziaVPN-{role}-{self.slot}",
-                         "-addext", "basicConstraints=critical,CA:FALSE",
-                         "-addext", "extendedKeyUsage=" + role + "Auth",
-                         "-out", cert)
+            with tempfile.TemporaryDirectory(dir=path) as tmp:
+                private, public = Path(tmp) / key.name, Path(tmp) / cert.name
+                self.openssl("genpkey", "-algorithm", *args, "-out", private)
+                self.openssl("req", "-new", "-x509", "-key", private, "-days", "365",
+                             "-subj", f"/CN=DemenziaVPN-{role}-{self.slot}",
+                             "-addext", "basicConstraints=critical,CA:FALSE",
+                             "-addext", "extendedKeyUsage=" + role + "Auth",
+                             "-out", public)
+                private.replace(key)
+                public.replace(cert)
+        self.openssl("x509", "-in", cert, "-noout", "-checkend", "0")
         return cert.read_text(encoding="ascii")
 
     def openssl(self, *args):
         subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
-                       stdin=subprocess.DEVNULL, check=True)
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
 
     def spawn(self, role, sock, tun, path):
         sock.setblocking(True)

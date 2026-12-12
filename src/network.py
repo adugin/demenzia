@@ -13,7 +13,7 @@ IFACE = "dmzvpn0"
 TABLE = 45671
 MARK = 0xD3E1
 GUARD = "demenzia_lock"
-RULE = ["priority", "1", "not", "fwmark", str(MARK), "lookup", str(TABLE),
+RULE = ["not", "priority", "1", "fwmark", str(MARK), "lookup", str(TABLE),
         "protocol", "189"]
 
 
