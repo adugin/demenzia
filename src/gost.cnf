@@ -1,0 +1,14 @@
+config_diagnostics = 1
+openssl_conf = init
+[init]
+engines = engines
+[engines]
+gost = gost_config
+[gost_config]
+engine_id = gost
+dynamic_path = $ENV::OPENSSL_ENGINES/gost.so
+default_algorithms = ALL
+init = 1
+[req]
+distinguished_name = dn
+[dn]
