@@ -1,0 +1,95 @@
+"""Shared profile registry and unprivileged TLS worker launcher."""
+import fcntl
+import ipaddress
+import os
+from pathlib import Path
+import socket
+import subprocess
+from dataclasses import dataclass
+
+BASE = Path("/opt/demenzia")
+ETC = Path("/etc/demenzia")
+SAFE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+@dataclass(frozen=True)
+class Profile:
+    slot: int
+    title: str
+    suite: str
+    group: str = "-"
+
+    @property
+    def port(self):
+        return 46400 + self.slot
+
+    @property
+    def client(self):
+        return f"10.247.{self.slot}.2"
+
+    @property
+    def gateway(self):
+        return f"10.247.{self.slot}.1"
+
+    @property
+    def env(self):
+        return {"PATH": SAFE_PATH, "LD_LIBRARY_PATH": str(BASE / "lib"),
+                "OPENSSL_ENGINES": str(BASE / "lib/engines-3"),
+                "OPENSSL_CONF": str(BASE / "gost.cnf") if self.group == "-" else "/dev/null"}
+
+    def identity(self, path, role):
+        """Generate the key only at its owner. Return public PEM."""
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        key, cert = path / "key.pem", path / "local.pem"
+        if not key.exists():
+            args = (["gost2012_256", "-pkeyopt", "paramset:TCA"] if self.group == "-"
+                    else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"])
+            self.openssl("genpkey", "-algorithm", *args, "-out", key)
+        if not cert.exists():
+            self.openssl("req", "-new", "-x509", "-key", key, "-days", "365",
+                         "-subj", f"/CN=DemenziaVPN-{role}-{self.slot}",
+                         "-addext", "basicConstraints=critical,CA:FALSE",
+                         "-addext", "extendedKeyUsage=" + role + "Auth",
+                         "-out", cert)
+        return cert.read_text(encoding="ascii")
+
+    def openssl(self, *args):
+        subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
+                       stdin=subprocess.DEVNULL, check=True)
+
+    def spawn(self, role, sock, tun, path):
+        sock.setblocking(True)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        fd = os.memfd_create("credentials", os.MFD_ALLOW_SEALING | os.MFD_CLOEXEC)
+        try:
+            with os.fdopen(fd, "wb", closefd=False) as stream:
+                for name in ("local.pem", "key.pem", "peer.pem"):
+                    stream.write((path / name).read_bytes() + b"\n")
+            os.lseek(fd, 0, os.SEEK_SET)
+            fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                        fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+            return subprocess.Popen(
+                [BASE / "bin/demenzia-transport", role, str(sock.fileno()), str(tun),
+                 str(fd), self.client, self.suite, self.group],
+                env=self.env, cwd="/", pass_fds=(sock.fileno(), tun, fd),
+                user="demenzia", group="demenzia", extra_groups=[],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        finally:
+            os.close(fd)
+
+
+AES = "TLS_AES_256_GCM_SHA384"
+PROFILES = {
+    "x768": Profile(1, "X25519 + ML-KEM-768", AES, "X25519MLKEM768"),
+    "p768": Profile(2, "P-256 + ML-KEM-768", AES, "SecP256r1MLKEM768"),
+    "p1024": Profile(3, "P-384 + ML-KEM-1024", AES, "SecP384r1MLKEM1024"),
+    "kuz": Profile(4, "Кузнечик · ГОСТ 2012", "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC"),
+    "magma": Profile(5, "Магма · ГОСТ 2012", "GOST2012-MAGMA-MAGMAOMAC"),
+}
+
+
+def public_ip(value):
+    ip = ipaddress.IPv4Address(value)
+    if not ip.is_global or ip.is_multicast or ip.is_reserved:
+        raise ValueError("Ожидается публичный IPv4-адрес")
+    return str(ip)
