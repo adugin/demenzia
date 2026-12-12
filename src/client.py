@@ -2,6 +2,9 @@
 import argparse
 import io
 import json
+import os
+import selectors
+import time
 import re
 import subprocess
 import tempfile
@@ -103,6 +106,35 @@ def remote(action, host, user, ssh_port, names):
                    timeout=150, stdin=subprocess.DEVNULL)
 
 
+def registration_reply(cmd, certs, timeout=120):
+    """Bound SSH output while it is received, including a peer that never closes stdout."""
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryFile() as request, selectors.DefaultSelector() as events:
+        request.write(json.dumps(certs).encode())
+        request.seek(0)
+        with subprocess.Popen(cmd, stdin=request, stdout=subprocess.PIPE) as proc:
+            try:
+                events.register(proc.stdout, selectors.EVENT_READ)
+                data = bytearray()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not events.select(remaining):
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    part = os.read(proc.stdout.fileno(), 65537 - len(data))
+                    if not part:
+                        break
+                    data.extend(part)
+                    if len(data) > 65536:
+                        raise ValueError("Слишком большой ответ сервера")
+                code = proc.wait(timeout=max(0, deadline - time.monotonic()))
+                if code:
+                    raise subprocess.CalledProcessError(code, cmd)
+                return read_message(io.BytesIO(data))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
 def provision(host, user, ssh_port, dns, names, progress=print):
     import shlex
     host, dns = public_ip(host), public_ip(dns)
@@ -115,11 +147,8 @@ def provision(host, user, ssh_port, dns, names, progress=print):
     subprocess.run(ssh + [root + "/bin/bash -c " + shlex.quote(SETUP)],
                    input=bundle(), check=True, timeout=3600)
     progress("Закрепление сертификатов")
-    with tempfile.TemporaryFile() as output:
-        subprocess.run(ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"],
-                       input=json.dumps(certs).encode(), check=True, timeout=120, stdout=output)
-        output.seek(0)
-        peers = read_message(output)
+    peers = registration_reply(
+        ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"], certs)
     if not isinstance(peers, dict) or set(peers) != set(names):
         raise ValueError("Сервер вернул другой список профилей")
     admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
