@@ -4,7 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $EUID == 0 ]]
 case $1 in
-    client) [[ $(uname -m) == aarch64 ]] ;;
+    client) [[ $(uname -m) == aarch64 ]]
+            /usr/bin/python3 -I -c "import tkinter" || {
+                echo 'Install python3-tk for the desktop client' >&2
+                exit 1
+            }
+            for cmd in ssh pkexec nft resolvectl ip; do command -v "$cmd" >/dev/null; done ;;
     server) [[ $(uname -m) == x86_64 && -f /etc/os-release ]]
             grep -qx 'ID=ubuntu' /etc/os-release ;;
     *) exit 2 ;;
