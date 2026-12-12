@@ -45,7 +45,7 @@ class Profile:
         if key.exists() != cert.exists():
             raise RuntimeError("Неполная пара ключа и сертификата")
         if not key.exists():
-            args = (["gost2012_256", "-pkeyopt", "paramset:TCA"] if self.group == "-"
+            args = (["gost2012_512", "-pkeyopt", "paramset:A"] if self.group == "-"
                     else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"])
             with tempfile.TemporaryDirectory(dir=path) as tmp:
                 private, public = Path(tmp) / key.name, Path(tmp) / cert.name
@@ -55,10 +55,22 @@ class Profile:
                              "-addext", "basicConstraints=critical,CA:FALSE",
                              "-addext", "extendedKeyUsage=" + role + "Auth",
                              "-out", public)
+                self.validate_cert(public.read_text(encoding="ascii"), role)
                 private.replace(key)
                 public.replace(cert)
-        self.openssl("x509", "-in", cert, "-noout", "-checkend", "0")
+        else:
+            self.validate_cert(cert.read_text(encoding="ascii"), role)
         return cert.read_text(encoding="ascii")
+
+    def validate_cert(self, pem, role):
+        kind = "gost" if self.group == "-" else "hybrid"
+        drop = (dict(user="demenzia", group="demenzia", extra_groups=[])
+                if os.geteuid() == 0 else {})
+        result = subprocess.run([BASE / "bin/demenzia-certcheck", kind, role],
+                                env=self.env, input=pem.encode("ascii"), timeout=10,
+                                cwd="/", **drop)
+        if result.returncode:
+            raise ValueError(f"Проверьте срок, роль и параметры сертификата для {self.title}")
 
     def openssl(self, *args):
         subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
@@ -87,8 +99,8 @@ class Profile:
 
 AES = "TLS_AES_256_GCM_SHA384"
 PROFILES = {
-    "kuz": Profile(4, "Кузнечик · ГОСТ 2012", "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC"),
-    "magma": Profile(5, "Магма · ГОСТ 2012", "GOST2012-MAGMA-MAGMAOMAC"),
+    "kuz": Profile(4, "Кузнечик · ГОСТ 2012-512", "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC"),
+    "magma": Profile(5, "Магма · ГОСТ 2012-512", "GOST2012-MAGMA-MAGMAOMAC"),
     # Keep slot 2 retired. Old endpoints and pins must not alias another profile.
     "p1024": Profile(3, "P-384 + ML-KEM-1024 · основной", AES, "SecP384r1MLKEM1024"),
     "x768": Profile(1, "X25519 + ML-KEM-768 · экспериментальный", AES, "X25519MLKEM768"),

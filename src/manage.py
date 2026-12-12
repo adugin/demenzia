@@ -19,11 +19,12 @@ def save(file, data):
     os.replace(out.name, file)
 
 
-def pin(path, cert):
+def pin(path, cert, profile, peer_role):
     if not re.fullmatch(r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
                         r"-----END CERTIFICATE-----\n", cert):
         raise ValueError("Некорректный сертификат")
     ssl.PEM_cert_to_DER_cert(cert)
+    profile.validate_cert(cert, peer_role)
     file = path / "peer.pem"
     if file.exists() and file.read_text() != cert:
         raise ValueError("Сертификат изменился. Автоматическая замена запрещена")
@@ -41,7 +42,7 @@ def enroll(command, request):
             if not (path / "local.pem").is_file():
                 raise ValueError("Нет локального сертификата")
             host, dns = public_ip(item["host"]), public_ip(item["dns"])
-            pin(path, item["cert"])
+            pin(path, item["cert"], profile, "server")
             save(endpoint, json.dumps({"host": host, "dns": dns}))
         else:
             if command == "prepare" and endpoint.exists():
@@ -49,7 +50,7 @@ def enroll(command, request):
                     raise ValueError("Профиль уже связан с другим сервером")
             result[name] = profile.identity(path, role)
             if command == "register":
-                pin(path, item)
+                pin(path, item, profile, "client")
     print(json.dumps(result))
 
 
