@@ -12,7 +12,7 @@ ORDER = ("kuz", "magma", "x768", "p768", "p1024")
 INK, MUTED, GREEN, PAPER = "#142c35", "#50656b", "#006751", "#f3f6f6"
 
 
-def show():
+def show(preview=False):
     root = tk.Tk()
     root.title("DemenziaVPN")
     root.configure(bg=PAPER)
@@ -76,7 +76,7 @@ def show():
 
     def submit(fn, success):
         nonlocal busy
-        if busy:
+        if preview or busy:
             return
         busy = True
         for b in buttons:
@@ -173,5 +173,11 @@ def show():
 
     root.protocol("WM_DELETE_WINDOW", lambda: None if busy else root.destroy())
     poll()
-    refresh()
+    if preview:
+        for b in buttons:
+            b.configure(state="disabled")
+        status.set("Предпросмотр")
+        message.set("Действия с сервером и сетью отключены")
+    else:
+        refresh()
     root.mainloop()
