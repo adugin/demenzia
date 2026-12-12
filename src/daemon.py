@@ -19,15 +19,6 @@ def stop(*_):
     raise SystemExit(0)
 
 
-def close_worker(worker):
-    with contextlib.suppress(BrokenPipeError):
-        worker.stdin.close()
-    worker.stdout.close()
-    if worker.poll() is None:
-        worker.kill()
-    worker.wait()
-
-
 def ready():
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
         notify.connect(os.environ["NOTIFY_SOCKET"].replace("@", "\0", 1))
@@ -53,61 +44,96 @@ def client(name):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, net.MARK)
         sock.settimeout(10)
         sock.connect((host, profile.port))
-        worker = profile.spawn("client", sock, tun, path)
-        stack.callback(close_worker, worker)
+        worker = stack.enter_context(contextlib.closing(profile.spawn("client", sock, path)))
         sock.close()
-        if worker.stdout.read(1) != b"R":
+        worker.channel.settimeout(20)
+        if not worker.authenticated():
             raise RuntimeError("Ошибка взаимной аутентификации")
         stack.callback(net.run, "resolvectl", "revert", net.IFACE, check=False)
         net.route(dns)
-        worker.stdin.write(b"G")
-        worker.stdin.flush()
+        worker.grant(tun)
+        if worker.channel.recv(2) != b"A":
+            raise RuntimeError("Интерфейс не принят транспортом")
         ready()
-        while worker.poll() is None:
+        while worker.process.poll() is None:
             try:
-                worker.wait(timeout=10)
+                worker.process.wait(timeout=10)
             except TimeoutExpired:
                 net.run("nft", "list", "table", "inet", net.GUARD)
                 net.run("systemctl", "is-active", "--quiet", "systemd-resolved.service")
         raise RuntimeError("Канал закрыт. Для снятия блокировки нажмите «Отключить»")
 
 
+class Admission:
+    """Bound pending handshakes. A failed or late worker cannot evict the owner."""
+    LIMIT = 8
+
+    def __init__(self, events, tun):
+        self.events = events
+        self.tun = tun
+        self.workers = set()
+        self.active = None
+
+    def accept(self, conn, profile, path):
+        if self.active is not None or len(self.workers) >= self.LIMIT:
+            return
+        worker = profile.spawn("server", conn, path)
+        try:
+            self.events.register(worker.channel, selectors.EVENT_READ, worker)
+            self.workers.add(worker)
+        except BaseException:
+            worker.close()
+            raise
+
+    def discard(self, worker):
+        self.events.unregister(worker.channel)
+        self.workers.remove(worker)
+        if self.active is worker:
+            self.active = None
+        worker.close()
+
+    def update(self, worker):
+        if worker not in self.workers:
+            return
+        if self.active is None:
+            try:
+                if worker.authenticated():
+                    worker.grant(self.tun)
+                    self.active = worker
+            except OSError:
+                pass
+            if self.active is worker:
+                # Close other pending sessions, including events already in this batch.
+                for pending in self.workers - {worker}:
+                    self.discard(pending)
+                return
+        self.discard(worker)
+
+    def close(self):
+        for worker in tuple(self.workers):
+            self.discard(worker)
+
+
 def serve(listener, profile, tun, path):
-    # Handshake in bounded parallel workers. Only one authenticated worker
-    # receives permission to consume TUN packets. New peers cannot evict it.
-    workers = set()
+    listener.setblocking(False)
     with selectors.DefaultSelector() as events:
         events.register(listener, selectors.EVENT_READ)
-        active = None
-        try:
+        with contextlib.closing(Admission(events, tun)) as admission:
             ready()
             while True:
                 for key, _ in events.select():
-                    if key.fileobj == listener:
-                        conn, _ = listener.accept()
-                        with conn:
-                            if len(workers) < 8 and active is None:
-                                worker = profile.spawn("server", conn, tun, path)
-                                workers.add(worker)
-                                events.register(worker.stdout, selectors.EVENT_READ, worker)
+                    if key.fileobj is not listener:
+                        admission.update(key.data)
                         continue
-                    worker = key.data
-                    if worker.stdout.read(1) == b"R" and active is None:
+                    try:
+                        conn, _ = listener.accept()
+                    except (BlockingIOError, ConnectionAbortedError):
+                        continue
+                    with conn:
                         try:
-                            worker.stdin.write(b"G")
-                            worker.stdin.flush()
-                            active = worker
+                            admission.accept(conn, profile, path)
+                        except ConnectionError:
                             continue
-                        except BrokenPipeError:
-                            pass
-                    events.unregister(worker.stdout)
-                    if active is worker:
-                        active = None
-                    workers.remove(worker)
-                    close_worker(worker)
-        finally:
-            for worker in workers:
-                close_worker(worker)
 
 
 def server(name):

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 #include "cert_policy.h"
@@ -118,20 +119,37 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
     }
 }
 
+/* No device descriptor exists in an unadmitted TLS process. */
+static int receive_tun(void) {
+    char command;
+    union { struct cmsghdr align; char data[CMSG_SPACE(sizeof(int))]; } control;
+    struct iovec iov = {.iov_base = &command, .iov_len = 1};
+    struct msghdr msg = {.msg_iov = &iov, .msg_iovlen = 1,
+                         .msg_control = control.data, .msg_controllen = sizeof(control.data)};
+    REQUIRE(recvmsg(STDIN_FILENO, &msg, MSG_CMSG_CLOEXEC) == 1 && command == 'G');
+    REQUIRE(!(msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)));
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    REQUIRE(c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
+            c->cmsg_len == CMSG_LEN(sizeof(int)) && !CMSG_NXTHDR(&msg, c));
+    int fd;
+    memcpy(&fd, CMSG_DATA(c), sizeof(fd));
+    return fd;
+}
+
 int main(int argc, char **argv) {
-    /* Supervisor supplies mode, TCP/TUN descriptors, sealed credentials,
+    /* Supervisor supplies mode, TCP descriptor, sealed credentials,
      * inner client IP, suite and group. No file names or private keys in argv. */
-    REQUIRE(argc == 8 && geteuid() != 0);
+    REQUIRE(argc == 7 && geteuid() != 0);
     REQUIRE(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
     REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
     signal(SIGPIPE, SIG_IGN);
     alarm(15);
     bool server = !strcmp(argv[1], "server");
     REQUIRE(server || !strcmp(argv[1], "client"));
-    int tcp = atoi(argv[2]), tun = atoi(argv[3]);
+    int tcp = atoi(argv[2]);
     uint32_t ip;
-    REQUIRE(inet_pton(AF_INET, argv[5], &ip) == 1);
-    const char *suite = argv[6], *group = argv[7];
+    REQUIRE(inet_pton(AF_INET, argv[4], &ip) == 1);
+    const char *suite = argv[5], *group = argv[6];
     bool pq = strcmp(group, "-") != 0;
     int slot = pq ? (!strcmp(group, "SecP384r1MLKEM1024") ? 3 : 1) :
                     (!strcmp(suite, "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC") ? 4 : 5);
@@ -154,7 +172,7 @@ int main(int argc, char **argv) {
                 !strcmp(suite, "GOST2012-MAGMA-MAGMAOMAC"));
         REQUIRE(SSL_CTX_set_cipher_list(ctx, suite));
     }
-    BIO *bio = BIO_new_fd(atoi(argv[4]), BIO_CLOSE);
+    BIO *bio = BIO_new_fd(atoi(argv[3]), BIO_CLOSE);
     REQUIRE(bio);
     X509 *local = PEM_read_bio_X509(bio, NULL, NULL, NULL);
     EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
@@ -194,12 +212,13 @@ int main(int argc, char **argv) {
         }
         REQUIRE(!memcmp(ack, accepted, sizeof(ack)));
     }
-    REQUIRE(write(STDOUT_FILENO, "R", 1) == 1);
-    char go;
+    REQUIRE(write(STDIN_FILENO, "R", 1) == 1);
     alarm(45);
-    REQUIRE(read(STDIN_FILENO, &go, 1) == 1 && go == 'G');
+    int tun = receive_tun();
     if (server)
         REQUIRE(SSL_write(ssl, accepted, sizeof(accepted)) == (int)sizeof(accepted));
+    else
+        REQUIRE(write(STDIN_FILENO, "A", 1) == 1);
     alarm(0);
     relay(ssl, tun, server, ip);
     SSL_free(ssl);

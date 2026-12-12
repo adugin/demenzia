@@ -15,6 +15,26 @@ ETC = Path("/etc/demenzia")
 SAFE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 
 
+class Worker:
+    """Own the process and its private supervisor channel together."""
+    def __init__(self, process, channel):
+        self.process = process
+        self.channel = channel
+
+    def authenticated(self):
+        return self.channel.recv(2) == b"R"
+
+    def grant(self, tun):
+        if socket.send_fds(self.channel, [b"G"], [tun]) != 1:
+            raise ConnectionError("Ошибка передачи интерфейса")
+
+    def close(self):
+        self.channel.close()
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+
+
 @dataclass(frozen=True)
 class Profile:
     slot: int
@@ -82,7 +102,7 @@ class Profile:
         return subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True).stdout
 
-    def spawn(self, role, sock, tun, path):
+    def spawn(self, role, sock, path):
         sock.setblocking(True)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         fd = os.memfd_create("credentials", os.MFD_ALLOW_SEALING | os.MFD_CLOEXEC)
@@ -93,12 +113,19 @@ class Profile:
             os.lseek(fd, 0, os.SEEK_SET)
             fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
                         fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
-            return subprocess.Popen(
-                [BASE / "bin/demenzia-transport", role, str(sock.fileno()), str(tun),
-                 str(fd), self.client, self.suite, self.group],
-                env=self.env, cwd="/", pass_fds=(sock.fileno(), tun, fd),
-                user="demenzia", group="demenzia", extra_groups=[],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            try:
+                with child:
+                    process = subprocess.Popen(
+                        [BASE / "bin/demenzia-transport", role, str(sock.fileno()),
+                         str(fd), self.client, self.suite, self.group],
+                        env=self.env, cwd="/", pass_fds=(sock.fileno(), fd),
+                        user="demenzia", group="demenzia", extra_groups=[],
+                        stdin=child, stdout=subprocess.DEVNULL)
+                return Worker(process, parent)
+            except BaseException:
+                parent.close()
+                raise
         finally:
             os.close(fd)
 
