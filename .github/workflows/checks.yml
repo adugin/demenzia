@@ -34,4 +34,5 @@ jobs:
       - run: bash scripts/check.sh
       - run: bash scripts/build.sh
       - run: bash scripts/compile.sh
+      - run: bash scripts/check-relay.sh
       - run: python3 -IB checks/certificates.py

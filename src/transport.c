@@ -45,32 +45,56 @@ static bool valid(const unsigned char *p, size_t n, bool from_client, uint32_t i
     return !memcmp(p + (from_client ? 12 : 16), &ip, sizeof(ip));
 }
 
+static short retry_event(SSL *ssl, int result) {
+    int error = SSL_get_error(ssl, result);
+    REQUIRE(error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE);
+    return error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT;
+}
+
 static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
     int fd = SSL_get_fd(ssl);
     REQUIRE(fcntl(fd, F_SETFL, O_NONBLOCK) == 0);
     REQUIRE(fcntl(tun, F_SETFL, O_NONBLOCK) == 0);
     unsigned char in[MTU+2], out[MTU+3];
     size_t have = 0, want = 2, queued = 0;
-    bool writing = false;
+    short retry_write = 0;
+    bool reading_needs_write = false;
     time_t rx = now(), tx = rx;
     for (;;) {
         time_t t = now();
         REQUIRE(t - rx < 60 && t - tx < 60);
         if (!queued && t - tx >= 15) {
-            out[0] = out[1] = 0; /* authenticated heartbeat */
+            out[0] = out[1] = 0;
             queued = 2;
         }
+        /* A retry keeps its exact buffer, offset and length. Backpressure on
+         * TUN stops TLS input until the pending datagram has been written. */
+        bool deliver = have == want;
+        short interest = (deliver ? 0 : POLLIN) | (queued ? POLLOUT : 0);
+        if (retry_write) interest = retry_write;
+        if (reading_needs_write) interest = POLLOUT;
+        bool buffered = (interest & POLLIN) && !retry_write && SSL_pending(ssl) > 0;
         struct pollfd fds[] = {
-            {fd, (writing ? 0 : POLLIN) | (queued ? POLLOUT : 0), 0},
-            {tun, queued ? 0 : POLLIN, 0},
+            {fd, interest, 0},
+            {tun, (queued ? 0 : POLLIN) | (deliver ? POLLOUT : 0), 0},
             {STDIN_FILENO, POLLIN, 0}
         };
-        int rc = poll(fds, 3, !writing && SSL_pending(ssl) ? 0 : 1000);
+        int rc = poll(fds, 3, buffered ? 0 : 1000);
         if (rc < 0 && errno == EINTR) continue;
         REQUIRE(rc >= 0);
-        if (fds[2].revents) return; /* supervisor exited or disconnected */
+        if (fds[2].revents) return;
         REQUIRE(!((fds[0].revents | fds[1].revents) & (POLLHUP | POLLERR | POLLNVAL)));
-        if (fds[1].revents & POLLIN) {
+        if (deliver && (fds[1].revents & POLLOUT)) {
+            ssize_t w = write(tun, in+2, want-2);
+            if (w < 0) {
+                REQUIRE(errno == EAGAIN || errno == EINTR);
+            } else {
+                REQUIRE(w == (ssize_t)want-2);
+                have = 0;
+                want = 2;
+            }
+        }
+        if (!queued && (fds[1].revents & POLLIN)) {
             ssize_t n = read(tun, out+2, MTU+1);
             if (n < 0) REQUIRE(errno == EAGAIN || errno == EINTR);
             if (n > 0 && valid(out+2, n, !server, ip)) {
@@ -79,42 +103,39 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
                 queued = 2 + n;
             }
         }
-        if (queued && (fds[0].revents & POLLOUT)) {
+        short socket_events = fds[0].revents;
+        if (retry_write && !(socket_events & retry_write)) continue;
+        if (!reading_needs_write && queued && (retry_write || (socket_events & POLLOUT))) {
             ERR_clear_error();
             int n = SSL_write(ssl, out, (int)queued);
-            if (n > 0) {
-                REQUIRE((size_t)n == queued);
-                queued = 0;
-                writing = false;
-                tx = now();
-            } else {
-                REQUIRE(SSL_get_error(ssl, n) == SSL_ERROR_WANT_WRITE);
-                writing = true;
-                continue; /* retry with identical buffer */
-            }
-        }
-        if ((fds[0].revents & POLLIN) || SSL_pending(ssl)) {
-            ERR_clear_error();
-            int n = SSL_read(ssl, in + have, (int)(want - have));
             if (n <= 0) {
-                REQUIRE(SSL_get_error(ssl, n) == SSL_ERROR_WANT_READ);
+                retry_write = retry_event(ssl, n);
                 continue;
             }
-            have += n;
-            if (have == 2) {
-                want = 2 + length(in);
-                REQUIRE(want <= sizeof(in));
-            }
-            if (have == want) {
-                if (want > 2) {
-                    REQUIRE(valid(in+2, want-2, server, ip));
-                    ssize_t w = write(tun, in+2, want-2);
-                    REQUIRE(w == (ssize_t)want-2 || (w < 0 && errno == EAGAIN));
-                }
-                rx = now();
-                have = 0;
-                want = 2;
-            }
+            REQUIRE((size_t)n == queued);
+            queued = 0;
+            retry_write = 0;
+            tx = now();
+        }
+        if (have == want) continue;
+        if (reading_needs_write ? !(socket_events & POLLOUT) :
+            (!(socket_events & POLLIN) && !SSL_pending(ssl))) continue;
+        ERR_clear_error();
+        int n = SSL_read(ssl, in + have, (int)(want - have));
+        if (n <= 0) {
+            reading_needs_write = retry_event(ssl, n) == POLLOUT;
+            continue;
+        }
+        reading_needs_write = false;
+        have += n;
+        if (have == 2) {
+            want = 2 + length(in);
+            REQUIRE(want <= sizeof(in));
+        }
+        if (have == want) {
+            if (want == 2) have = 0; /* heartbeat */
+            else REQUIRE(valid(in+2, want-2, server, ip));
+            rx = now();
         }
     }
 }
