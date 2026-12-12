@@ -1,0 +1,31 @@
+"""Check tracked paths and ignore patterns without reading local credentials."""
+from pathlib import Path
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+
+
+def git(*args, data=None):
+    return subprocess.run(["git", *args], cwd=root, input=data,
+                          stdout=subprocess.PIPE, check=True).stdout
+
+
+tracked = git("ls-files", "--cached", "--ignored", "--exclude-from=.gitignore", "-z")
+if tracked:
+    raise SystemExit("Tracked files match private or generated file patterns")
+
+private = {
+    ".temp/local.txt", "deploy/.env", ".env.prod", ".ssh/config", "id_ed25519",
+    "backup/server.conf", "endpoint.json", "credentials.json", "vpn/peer.pem",
+    "secrets/key", "server.key", "local.pfx", "capture.pcapng", "session.log",
+    "config.ovpn", "session.har", "bundle.tar.gz", "project.bundle",
+    "build/runtime/bin/openssl", "src/__pycache__/client.pyc",
+}
+public = {"src/gost.cnf", "src/pq.cnf", ".github/workflows/checks.yml",
+          "scripts/compile.sh", "checks/certificates.py", "docs/SECURITY.md"}
+samples = "\0".join(sorted(private | public)) + "\0"
+ignored = git("-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index",
+              "--stdin", "-z", data=samples.encode()).decode().split("\0")
+if set(filter(None, ignored)) != private:
+    raise SystemExit("Review .gitignore: sample paths did not match the expected set")
+print("Repository path checks passed")
