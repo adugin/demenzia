@@ -1,0 +1,181 @@
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <time.h>
+#include <unistd.h>
+
+#if OPENSSL_VERSION_NUMBER < 0x30500000L
+#error OpenSSL 3.5 or later required
+#endif
+
+#define MTU 1360
+#define REQUIRE(x) do { if (!(x)) { \
+    fprintf(stderr, "Transport failure at line %d\n", __LINE__); \
+    ERR_print_errors_fp(stderr); exit(1); } } while (0)
+
+static uint16_t length(const unsigned char *p) {
+    return ((unsigned)p[0] << 8) | p[1];
+}
+
+static time_t now(void) {
+    struct timespec t;
+    REQUIRE(clock_gettime(CLOCK_BOOTTIME, &t) == 0);
+    return t.tv_sec;
+}
+
+/* One authenticated IPv4 peer per interface. The inner address is fixed
+ * by provisioning, never learned from an incoming packet. */
+static bool valid(const unsigned char *p, size_t n, bool from_client, uint32_t ip) {
+    if (n < 20 || n > MTU || p[0] >> 4 != 4 || (p[0] & 15) < 5 ||
+        (p[0] & 15) * 4u > n || length(p + 2) != n)
+        return false;
+    return !memcmp(p + (from_client ? 12 : 16), &ip, sizeof(ip));
+}
+
+static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
+    int fd = SSL_get_fd(ssl);
+    REQUIRE(fcntl(fd, F_SETFL, O_NONBLOCK) == 0);
+    REQUIRE(fcntl(tun, F_SETFL, O_NONBLOCK) == 0);
+    unsigned char in[MTU+2], out[MTU+3];
+    size_t have = 0, want = 2, queued = 0;
+    time_t rx = now(), tx = rx;
+    for (;;) {
+        time_t t = now();
+        REQUIRE(t - rx < 60 && t - tx < 60);
+        if (!queued && t - tx >= 15) {
+            out[0] = out[1] = 0; /* authenticated heartbeat */
+            queued = 2;
+        }
+        struct pollfd fds[] = {
+            {fd, POLLIN | (queued ? POLLOUT : 0), 0},
+            {tun, queued ? 0 : POLLIN, 0},
+            {STDIN_FILENO, POLLIN, 0}
+        };
+        int rc = poll(fds, 3, SSL_pending(ssl) ? 0 : 1000);
+        if (rc < 0 && errno == EINTR) continue;
+        REQUIRE(rc >= 0);
+        if (fds[2].revents) return; /* supervisor exited or disconnected */
+        REQUIRE(!((fds[0].revents | fds[1].revents) & (POLLHUP | POLLERR | POLLNVAL)));
+        if (fds[1].revents & POLLIN) {
+            ssize_t n = read(tun, out+2, MTU+1);
+            if (n < 0) REQUIRE(errno == EAGAIN || errno == EINTR);
+            if (n > 0 && valid(out+2, n, !server, ip)) {
+                out[0] = n >> 8;
+                out[1] = n & 255;
+                queued = 2 + n;
+            }
+        }
+        if (queued && (fds[0].revents & POLLOUT)) {
+            ERR_clear_error();
+            int n = SSL_write(ssl, out, (int)queued);
+            if (n > 0) {
+                REQUIRE((size_t)n == queued);
+                queued = 0;
+                tx = now();
+            } else {
+                REQUIRE(SSL_get_error(ssl, n) == SSL_ERROR_WANT_WRITE);
+                continue; /* retry with identical buffer */
+            }
+        }
+        if ((fds[0].revents & POLLIN) || SSL_pending(ssl)) {
+            ERR_clear_error();
+            int n = SSL_read(ssl, in + have, (int)(want - have));
+            if (n <= 0) {
+                REQUIRE(SSL_get_error(ssl, n) == SSL_ERROR_WANT_READ);
+                continue;
+            }
+            have += n;
+            if (have == 2) {
+                want = 2 + length(in);
+                REQUIRE(want <= sizeof(in));
+            }
+            if (have == want) {
+                if (want > 2) {
+                    REQUIRE(valid(in+2, want-2, server, ip));
+                    ssize_t w = write(tun, in+2, want-2);
+                    REQUIRE(w == (ssize_t)want-2 || (w < 0 && errno == EAGAIN));
+                }
+                rx = now();
+                have = 0;
+                want = 2;
+            }
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    /* Supervisor supplies mode, TCP/TUN descriptors, sealed credentials,
+     * inner client IP, suite and group. No file names or private keys in argv. */
+    REQUIRE(argc == 8 && geteuid() != 0);
+    REQUIRE(prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0);
+    REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
+    signal(SIGPIPE, SIG_IGN);
+    alarm(15);
+    bool server = !strcmp(argv[1], "server");
+    REQUIRE(server || !strcmp(argv[1], "client"));
+    int tcp = atoi(argv[2]), tun = atoi(argv[3]);
+    uint32_t ip;
+    REQUIRE(inet_pton(AF_INET, argv[5], &ip) == 1);
+    const char *suite = argv[6], *group = argv[7];
+    bool pq = strcmp(group, "-") != 0;
+    int version = pq ? TLS1_3_VERSION : TLS1_2_VERSION;
+    REQUIRE(OPENSSL_init_ssl(OPENSSL_INIT_LOAD_CONFIG, NULL));
+    SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+    REQUIRE(ctx && SSL_CTX_set_min_proto_version(ctx, version) &&
+            SSL_CTX_set_max_proto_version(ctx, version));
+    SSL_CTX_set_options(ctx, SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET);
+    SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
+    REQUIRE(SSL_CTX_set_num_tickets(ctx, 0));
+    if (pq) {
+        REQUIRE(SSL_CTX_set_ciphersuites(ctx, suite));
+        REQUIRE(SSL_CTX_set1_groups_list(ctx, group));
+    } else {
+        REQUIRE(SSL_CTX_set_cipher_list(ctx, suite));
+    }
+    BIO *bio = BIO_new_fd(atoi(argv[4]), BIO_CLOSE);
+    REQUIRE(bio);
+    X509 *local = PEM_read_bio_X509(bio, NULL, NULL, NULL);
+    EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
+    X509 *peer = PEM_read_bio_X509(bio, NULL, NULL, NULL);
+    BIO_free(bio);
+    REQUIRE(local && key && peer && SSL_CTX_use_certificate(ctx, local) &&
+            SSL_CTX_use_PrivateKey(ctx, key) && SSL_CTX_check_private_key(ctx));
+    EVP_PKEY_free(key);
+    X509_free(local);
+    REQUIRE(X509_STORE_add_cert(SSL_CTX_get_cert_store(ctx), peer));
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    SSL_CTX_set_verify_depth(ctx, 0);
+    SSL *ssl = SSL_new(ctx);
+    REQUIRE(ssl && SSL_set_fd(ssl, tcp));
+    REQUIRE((server ? SSL_accept(ssl) : SSL_connect(ssl)) == 1);
+    REQUIRE(SSL_version(ssl) == version && !strcmp(SSL_get_cipher_name(ssl), suite));
+    REQUIRE(SSL_get_verify_result(ssl) == X509_V_OK && SSL_get0_peer_certificate(ssl) &&
+            X509_cmp(SSL_get0_peer_certificate(ssl), peer) == 0);
+    if (pq) {
+        const char *agreed = SSL_get0_group_name(ssl);
+        REQUIRE(agreed && !strcasecmp(agreed, group));
+    } else {
+        REQUIRE(SSL_get_extms_support(ssl) == 1);
+    }
+    X509_free(peer);
+    REQUIRE(write(STDOUT_FILENO, "R", 1) == 1);
+    char go;
+    alarm(45);
+    REQUIRE(read(STDIN_FILENO, &go, 1) == 1 && go == 'G');
+    alarm(0);
+    relay(ssl, tun, server, ip);
+    SSL_free(ssl);
+    SSL_CTX_free(ctx);
+    return 0;
+}
