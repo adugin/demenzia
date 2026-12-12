@@ -35,6 +35,17 @@ class Worker:
         self.process.wait()
 
 
+def write_credentials(stream, files):
+    # Keep each OpenSSL decoder inside its own record. No shared PEM cursor.
+    for file in files:
+        with file.open("rb") as source:
+            data = source.read(16385)
+        if not 0 < len(data) <= 16384:
+            raise ValueError("Неверный размер ключа или сертификата")
+        stream.write(len(data).to_bytes(2, "big"))
+        stream.write(data)
+
+
 @dataclass(frozen=True)
 class Profile:
     slot: int
@@ -108,8 +119,7 @@ class Profile:
         fd = os.memfd_create("credentials", os.MFD_ALLOW_SEALING | os.MFD_CLOEXEC)
         try:
             with os.fdopen(fd, "wb", closefd=False) as stream:
-                for name in ("local.pem", "key.pem", "peer.pem"):
-                    stream.write((path / name).read_bytes() + b"\n")
+                write_credentials(stream, (path / "local.pem", path / "key.pem", path / "peer.pem"))
             os.lseek(fd, 0, os.SEEK_SET)
             fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
                         fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)

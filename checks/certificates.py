@@ -1,4 +1,5 @@
 """Local certificate policy checks. Only temporary keys, no network or services."""
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -44,10 +45,16 @@ with tempfile.TemporaryDirectory() as tmp:
                     reject(other, pem, role)
         for role, remote in (("client", "server"), ("server", "client")):
             local = base / name / role
-            credentials = b"\n".join(file.read_bytes() for file in (
-                local / "local.pem", local / "key.pem", base / name / remote / "local.pem"))
-            subprocess.run([checker, profile.suite, profile.group, role],
-                           input=credentials, env=profile.env, check=True)
+            stream = io.BytesIO()
+            profiles.write_credentials(stream, (local / "local.pem", local / "key.pem",
+                                                base / name / remote / "local.pem"))
+            credentials = stream.getvalue()
+            cmd = [checker, profile.suite, profile.group, role]
+            subprocess.run(cmd, input=credentials, env=profile.env, check=True)
+            for invalid in (credentials[:-1], credentials + b"extra", b"\xff\xff"):
+                result = subprocess.run(cmd, input=invalid, env=profile.env,
+                                        stderr=subprocess.PIPE)
+                assert result.returncode == 1, "Invalid credentials must fail cleanly"
         print(f"{name}: both roles and TLS contexts validated")
 
     for name, alg, params in (("kuz", "gost2012_256", "paramset:TCA"),

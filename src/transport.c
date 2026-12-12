@@ -157,6 +157,17 @@ static int receive_tun(void) {
     return fd;
 }
 
+#define MAX_PEM 16384
+static BIO *load_pem(FILE *stream, unsigned char *buf) {
+    unsigned char header[2];
+    REQUIRE(fread(header, 1, sizeof(header), stream) == sizeof(header));
+    size_t size = length(header);
+    REQUIRE(size > 0 && size <= MAX_PEM && fread(buf, 1, size, stream) == size);
+    BIO *record = BIO_new_mem_buf(buf, (int)size);
+    REQUIRE(record);
+    return record;
+}
+
 /* All credential and suite checks run before any TLS I/O. */
 static SSL_CTX *session_context(const char *suite, const char *group, bool server,
                                 int credentials, X509 **pinned) {
@@ -182,12 +193,21 @@ static SSL_CTX *session_context(const char *suite, const char *group, bool serve
                 !strcmp(suite, "GOST2012-MAGMA-MAGMAOMAC"));
         REQUIRE(SSL_CTX_set_cipher_list(ctx, suite));
     }
-    BIO *bio = BIO_new_fd(credentials, BIO_CLOSE);
-    REQUIRE(bio);
+    FILE *stream = fdopen(credentials, "rb");
+    REQUIRE(stream && setvbuf(stream, NULL, _IONBF, 0) == 0);
+    unsigned char buf[MAX_PEM];
+    BIO *bio = load_pem(stream, buf);
     X509 *local = PEM_read_bio_X509(bio, NULL, NULL, NULL);
+    BIO_free(bio);
+    bio = load_pem(stream, buf);
     EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
+    BIO_free(bio);
+    OPENSSL_cleanse(buf, sizeof(buf));
+    bio = load_pem(stream, buf);
     X509 *peer = PEM_read_bio_X509(bio, NULL, NULL, NULL);
     BIO_free(bio);
+    REQUIRE(fgetc(stream) == EOF && !ferror(stream));
+    fclose(stream);
     REQUIRE(valid_identity(local, pq, server, slot) && valid_identity(peer, pq, !server, slot));
     REQUIRE(key && SSL_CTX_use_certificate(ctx, local) &&
             SSL_CTX_use_PrivateKey(ctx, key) && SSL_CTX_check_private_key(ctx));
