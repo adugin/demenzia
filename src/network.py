@@ -201,7 +201,8 @@ def forwarding(action):
         if FORWARD_FLAG.read_text().strip() == "1":
             return
         firewall.install(gateway_rules())
-        owned.touch(exist_ok=False)
+        with owned.open("x", encoding="ascii") as state:
+            json.dump(firewall.snapshot, state)
         FORWARD_FLAG.write_text("1\n")
     elif action == "stop":
         if owned.exists():
@@ -211,6 +212,20 @@ def forwarding(action):
             firewall.remove()
     else:
         raise ValueError("Неверная операция")
+
+
+def verify_gateway(profile_firewall):
+    profile_firewall.verify()
+    if FORWARD_FLAG.read_text().strip() != "1":
+        raise RuntimeError("На сервере отключена пересылка IPv4")
+    owned = FORWARD_DIR / "forwarding"
+    if owned.exists():
+        # The shared unit owns the table and its cleanup. Each profile checks
+        # the original snapshot, even if it started after a policy change.
+        firewall = Firewall("demenzia_gateway", FORWARD_DIR)
+        rows = firewall.read()
+        if not rows or not firewall.owned(rows) or rows != json.loads(owned.read_bytes()):
+            raise RuntimeError("Изменились общие правила пересылки IPv4")
 
 
 def uplink():

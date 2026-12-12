@@ -124,12 +124,12 @@ def serve(listener, profile, tun, path, firewall):
     with selectors.DefaultSelector() as events:
         events.register(listener, selectors.EVENT_READ)
         with contextlib.closing(Admission(events, tun)) as admission:
-            firewall.verify()
+            net.verify_gateway(firewall)
             ready()
             next_check = time.monotonic() + 5
             while True:
                 if time.monotonic() >= next_check:
-                    firewall.verify()
+                    net.verify_gateway(firewall)
                     next_check = time.monotonic() + 5
                 for key, _ in events.select(max(0, next_check - time.monotonic())):
                     if key.fileobj is not listener:

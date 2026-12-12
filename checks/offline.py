@@ -195,6 +195,7 @@ class Gateway(unittest.TestCase):
     @patch("network.Firewall")
     def test_forwarding_ownership(self, fw):
         fw.return_value.marker = network.FORWARD_DIR / "marker"
+        fw.return_value.snapshot = [{"rule": {}}]
         network.FORWARD_FLAG.write_text("1")
         network.forwarding("start")
         network.forwarding("stop")
@@ -213,6 +214,25 @@ class Gateway(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             network.forwarding("start")
         self.assertEqual(network.FORWARD_FLAG.read_text(), "0")
+
+    @patch("network.Firewall")
+    def test_shared_policy_drift(self, fw):
+        guard = fw.return_value
+        guard.snapshot = [{"chain": {"name": "guard"}}]
+        guard.read.return_value = guard.snapshot
+        guard.owned.return_value = True
+        network.forwarding("start")
+        profile = Mock()
+        network.verify_gateway(profile)
+        profile.verify.assert_called_once()
+        for rows in (None, guard.snapshot + [{"rule": {}}]):
+            guard.read.return_value = rows
+            with self.assertRaises(RuntimeError):
+                network.verify_gateway(profile)
+        guard.remove.assert_not_called()
+        network.FORWARD_FLAG.write_text("0")
+        with self.assertRaises(RuntimeError):
+            network.verify_gateway(profile)
 
     @patch("network.run")
     def test_explicit_uplink(self, run):
