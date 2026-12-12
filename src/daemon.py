@@ -20,7 +20,8 @@ def stop(*_):
 
 
 def close_worker(worker):
-    worker.stdin.close()
+    with contextlib.suppress(BrokenPipeError):
+        worker.stdin.close()
     worker.stdout.close()
     if worker.poll() is None:
         worker.kill()
@@ -42,6 +43,8 @@ def client(name):
         lock = stack.enter_context(open("/run/demenzia-client.lock", "a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         net.preflight()
+        if any(device == net.IFACE for _, device in socket.if_nameindex()):
+            raise RuntimeError("Интерфейс уже занят")
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
         # Fail closed even on handshake failure. Disconnect removes the lock.
