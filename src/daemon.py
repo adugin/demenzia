@@ -33,6 +33,7 @@ def client(name):
     with contextlib.ExitStack() as stack:
         lock = stack.enter_context(open("/run/demenzia-client.lock", "a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        profile.check_installed(path, "client")
         net.preflight()
         if any(device == net.IFACE for _, device in socket.if_nameindex()):
             raise RuntimeError("Интерфейс уже занят")
@@ -147,8 +148,7 @@ def serve(listener, profile, tun, path, firewall):
 def server(name):
     profile = PROFILES[name]
     path = ETC / "server" / name
-    if not all((path / file).is_file() for file in ("key.pem", "local.pem", "peer.pem")):
-        raise RuntimeError("Сначала зарегистрируйте клиента")
+    profile.check_installed(path, "server")
     if net.FORWARD_FLAG.read_text().strip() != "1":
         raise RuntimeError("На сервере отключена пересылка IPv4")
     with contextlib.ExitStack() as stack:
