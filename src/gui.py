@@ -8,7 +8,7 @@ from tkinter import messagebox, ttk
 from client import admin, provision, remote
 from profiles import PROFILES
 
-ORDER = ("kuz", "magma", "x768", "p768", "p1024")
+ORDER = tuple(PROFILES)
 INK, MUTED, GREEN, PAPER = "#142c35", "#50656b", "#006751", "#f3f6f6"
 
 
@@ -45,7 +45,7 @@ def show(preview=False):
     selected = tk.StringVar(value="kuz")
     label(session, "Профиль подключения", 14, bold=True).pack(fill="x")
     for name in ORDER:
-        if name in ("kuz", "x768"):
+        if name in ("kuz", "p1024"):
             label(session, "ГОСТ  ·  TLS 1.2" if name == "kuz" else
                   "Гибридный обмен ключами  ·  TLS 1.3", 10, MUTED).pack(fill="x", pady=(14, 4))
         tk.Radiobutton(session, text=PROFILES[name].title, value=name, variable=selected,

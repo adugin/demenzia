@@ -141,6 +141,9 @@ int main(int argc, char **argv) {
     SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
     REQUIRE(SSL_CTX_set_num_tickets(ctx, 0));
     if (pq) {
+        REQUIRE(!strcmp(suite, "TLS_AES_256_GCM_SHA384"));
+        REQUIRE(!strcmp(group, "SecP384r1MLKEM1024") || !strcmp(group, "X25519MLKEM768"));
+        REQUIRE(SSL_CTX_set1_sigalgs_list(ctx, "ecdsa_secp384r1_sha384"));
         REQUIRE(SSL_CTX_set_ciphersuites(ctx, suite));
         REQUIRE(SSL_CTX_set1_groups_list(ctx, group));
     } else {

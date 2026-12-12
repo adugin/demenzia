@@ -87,11 +87,11 @@ class Profile:
 
 AES = "TLS_AES_256_GCM_SHA384"
 PROFILES = {
-    "x768": Profile(1, "X25519 + ML-KEM-768", AES, "X25519MLKEM768"),
-    "p768": Profile(2, "P-256 + ML-KEM-768", AES, "SecP256r1MLKEM768"),
-    "p1024": Profile(3, "P-384 + ML-KEM-1024", AES, "SecP384r1MLKEM1024"),
     "kuz": Profile(4, "Кузнечик · ГОСТ 2012", "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC"),
     "magma": Profile(5, "Магма · ГОСТ 2012", "GOST2012-MAGMA-MAGMAOMAC"),
+    # Keep slot 2 retired. Old endpoints and pins must not alias another profile.
+    "p1024": Profile(3, "P-384 + ML-KEM-1024 · основной", AES, "SecP384r1MLKEM1024"),
+    "x768": Profile(1, "X25519 + ML-KEM-768 · экспериментальный", AES, "X25519MLKEM768"),
 }
 
 
