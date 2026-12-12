@@ -3,6 +3,7 @@ import argparse
 import io
 import json
 import os
+from pathlib import Path
 import selectors
 import time
 import re
@@ -11,7 +12,7 @@ import tempfile
 import sys
 import tarfile
 
-sys.path.insert(0, "/opt/demenzia")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from network import Firewall, GUARD
 from profiles import BASE, PROFILES, public_ip, read_message
 

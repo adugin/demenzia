@@ -9,7 +9,7 @@ import sys
 import tempfile
 import subprocess
 
-sys.path.insert(0, "/opt/demenzia")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import ETC, PROFILES, public_ip, read_message
 import network as net
 
