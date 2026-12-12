@@ -26,7 +26,7 @@ bash scripts/bootstrap.sh
 SERVER_FILES = (
     "LICENSE", "src/daemon.py", "src/network.py", "src/profiles.py", "src/manage.py",
     "src/gost.cnf", "src/pq.cnf", "src/transport.c", "src/certcheck.c", "src/cert_policy.h",
-    "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh", "scripts/forward.sh",
+    "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
     "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
 )
 

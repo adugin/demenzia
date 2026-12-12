@@ -9,7 +9,7 @@ import socket
 import struct
 import subprocess
 
-from profiles import SAFE_PATH, public_ip
+from profiles import PROFILES, SAFE_PATH, public_ip
 
 IFACE = "dmzvpn0"
 TABLE = 45671
@@ -176,7 +176,58 @@ def unlock():
         guard.remove()
 
 
-def server_rules(profile):
+FORWARD_FLAG = Path("/proc/sys/net/ipv4/ip_forward")
+FORWARD_DIR = Path("/run/demenzia-forward")
+
+
+def gateway_rules():
+    table = "demenzia_gateway"
+    rules = [f"create table inet {table}",
+             f"add chain inet {table} guard {{ type filter hook forward priority 100; policy drop; }}"]
+    for p in PROFILES.values():
+        name = f"dmzs{p.slot}"
+        rules.extend([
+            f'add rule inet {table} guard iifname "{name}" ip saddr {p.client} accept',
+            f'add rule inet {table} guard oifname "{name}" ip daddr {p.client} '
+            'ct state established,related accept'])
+    return "\n".join(rules) + "\n"
+
+
+def forwarding(action):
+    # systemd owns this directory for the lifetime of the shared oneshot.
+    firewall = Firewall("demenzia_gateway", FORWARD_DIR)
+    owned = FORWARD_DIR / "forwarding"
+    if action == "start":
+        if FORWARD_FLAG.read_text().strip() == "1":
+            return
+        firewall.install(gateway_rules())
+        owned.touch(exist_ok=False)
+        FORWARD_FLAG.write_text("1\n")
+    elif action == "stop":
+        if owned.exists():
+            FORWARD_FLAG.write_text("0\n")
+            owned.unlink()
+        if firewall.marker.exists():
+            firewall.remove()
+    else:
+        raise ValueError("Неверная операция")
+
+
+def uplink():
+    routes = json.loads(run("ip", "-j", "-4", "route", "show", "default").stdout)
+    if not routes:
+        raise RuntimeError("Отсутствует внешний маршрут")
+    metric = min(row.get("metric", 0) for row in routes)
+    devices = {row.get("dev", "") for row in routes if row.get("metric", 0) == metric}
+    if len(devices) != 1:
+        raise RuntimeError("Неоднозначный внешний маршрут")
+    return devices.pop()
+
+
+def server_rules(profile, wan):
+    if (not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in ("lo", IFACE)
+            or wan.startswith("dmzs")):
+        raise ValueError("Неподходящий внешний интерфейс")
     name = f"dmzs{profile.slot}"
     table = f"demenzia_s{profile.slot}"
     ip = profile.client
@@ -186,11 +237,11 @@ def server_rules(profile):
 add chain inet {table} input {{ type filter hook input priority -10; policy accept; }}
 add rule inet {table} input iifname "{name}" drop
 add chain inet {table} forward {{ type filter hook forward priority -10; policy accept; }}
-add rule inet {table} forward iifname "{name}" ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }} drop
-add rule inet {table} forward iifname "{name}" ip saddr {ip} ct state new,established,related accept
-add rule inet {table} forward oifname "{name}" ip daddr {ip} ct state established,related accept
+add rule inet {table} forward iifname "{name}" ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }} drop
+add rule inet {table} forward iifname "{name}" oifname "{wan}" ip saddr {ip} ct state new,established,related accept
+add rule inet {table} forward iifname "{wan}" oifname "{name}" ip daddr {ip} ct state established,related accept
 add rule inet {table} forward iifname "{name}" drop
 add rule inet {table} forward oifname "{name}" drop
 add chain inet {table} post {{ type nat hook postrouting priority srcnat; policy accept; }}
-add rule inet {table} post iifname "{name}" ip saddr {ip} masquerade
+add rule inet {table} post iifname "{name}" oifname "{wan}" ip saddr {ip} masquerade
 """
