@@ -14,6 +14,7 @@
 #include <sys/prctl.h>
 #include <time.h>
 #include <unistd.h>
+#include "cert_policy.h"
 
 #if OPENSSL_VERSION_NUMBER < 0x30500000L
 #error OpenSSL 3.5 or later required
@@ -147,6 +148,8 @@ int main(int argc, char **argv) {
         REQUIRE(SSL_CTX_set_ciphersuites(ctx, suite));
         REQUIRE(SSL_CTX_set1_groups_list(ctx, group));
     } else {
+        REQUIRE(!strcmp(suite, "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC") ||
+                !strcmp(suite, "GOST2012-MAGMA-MAGMAOMAC"));
         REQUIRE(SSL_CTX_set_cipher_list(ctx, suite));
     }
     BIO *bio = BIO_new_fd(atoi(argv[4]), BIO_CLOSE);
@@ -155,7 +158,8 @@ int main(int argc, char **argv) {
     EVP_PKEY *key = PEM_read_bio_PrivateKey(bio, NULL, NULL, "");
     X509 *peer = PEM_read_bio_X509(bio, NULL, NULL, NULL);
     BIO_free(bio);
-    REQUIRE(local && key && peer && SSL_CTX_use_certificate(ctx, local) &&
+    REQUIRE(valid_identity(local, pq, server) && valid_identity(peer, pq, !server));
+    REQUIRE(key && SSL_CTX_use_certificate(ctx, local) &&
             SSL_CTX_use_PrivateKey(ctx, key) && SSL_CTX_check_private_key(ctx));
     EVP_PKEY_free(key);
     X509_free(local);
