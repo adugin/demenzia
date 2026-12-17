@@ -45,7 +45,7 @@ sudo apt-get install build-essential cmake perl curl ca-certificates git python3
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -Im pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
+python -Im pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r tools/requirements.txt
 bash scripts/check.sh
 bash scripts/build.sh
 bash scripts/compile.sh
@@ -74,7 +74,7 @@ bash scripts/check-spark.sh
 - [Клиент и интерфейс](docs/DESKTOP.md) и [правила polkit](docs/POLKIT.md)
 - [Общий контракт и проектирование мобильных адаптеров](docs/PLATFORMS.md)
 - [Результаты ревью клиента и сервера](docs/REVIEW.md)
-- [Разработка и проверки](CONTRIBUTING.md)
+- [Разработка](CONTRIBUTING.md) и [проверки качества](docs/QUALITY.md)
 - [Сообщение о проблеме безопасности](.github/SECURITY.md)
 
 Проект распространяется по [GNU GPL версии 3](LICENSE). Внешние библиотеки распространяются на условиях своих лицензий.

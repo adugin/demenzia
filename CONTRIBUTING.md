@@ -7,7 +7,7 @@
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -Im pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
+python -Im pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r tools/requirements.txt
 git diff --check
 git diff --cached --stat
 python3 -IB scripts/check-repository.py
