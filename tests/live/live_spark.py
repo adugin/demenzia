@@ -172,7 +172,7 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
             require(outside() == [host] * len(SITES), "other applications escaped")
             log("APPS", "user scope direct, ordinary processes still on VPN")
         after = counters()
-        delta = [b - a for a, b in zip(before, after)]
+        delta = [b - a for a, b in zip(before, after, strict=True)]
         log("TRAFFIC", name, "rx/tx", *delta, "VPS matches", observed.count(host))
         time.sleep(7)
         require(command("systemctl", "is-active", f"demenzia-client@{name}") == "active", "session lost")

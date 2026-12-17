@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parents[1]
 
 
 def git(*args, data=None):
-    return subprocess.run(["git", *args], cwd=root, input=data,
+    return subprocess.run(["git", *args], cwd=root, input=data,  # noqa: S607 - developer Git on PATH
                           stdout=subprocess.PIPE, check=True).stdout
 
 

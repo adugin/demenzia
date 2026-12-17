@@ -120,7 +120,7 @@ class Update(unittest.TestCase):
             first, second = Mock(), Mock()
 
             @contextmanager
-            def login(*args):
+            def login(*args, fail=fail, second=second):
                 if fail:
                     raise OSError("no new SSH session")
                 yield second

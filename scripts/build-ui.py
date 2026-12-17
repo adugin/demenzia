@@ -26,7 +26,11 @@ def fetch(filename, url, digest):
     if target.exists():
         data = target.read_bytes()
     else:
-        with urllib.request.urlopen(url, timeout=50) as reply:
+        if not url.startswith("https://"):
+            raise ValueError("HTTPS asset URL required")
+        with urllib.request.urlopen(url, timeout=50) as reply:  # noqa: S310 - pinned HTTPS assets
+            if not reply.geturl().startswith("https://"):
+                raise ValueError("Unsafe asset redirect")
             data = reply.read(18000001)
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError("Invalid checksum: " + filename)

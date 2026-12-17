@@ -53,7 +53,7 @@ class Preferences(unittest.TestCase):
                 prefs.upsert(data, {**node, **bad})
 
     def test_authenticated_backup(self):
-        password = "test example fixture"
+        password = "test example fixture"  # noqa: S105 - disposable encryption fixture
         blob = prefs.protect(self.data, password)
         self.assertNotIn(b"1.1.1.1", blob)
         self.assertNotEqual(prefs.protect(self.data, password), blob)

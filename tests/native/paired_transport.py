@@ -16,7 +16,6 @@ sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", 
 import client
 import devices
 import manage
-import pairing
 import profiles
 
 if os.geteuid() == 0:

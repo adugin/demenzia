@@ -29,7 +29,10 @@ def build(source, output):
         raise ValueError("Контрольная сумма GeoSite не совпала")
     if not source.exists():
         source.write_bytes(raw)
-    obj = yaml.load(raw, Loader=yaml.CSafeLoader if hasattr(yaml, "CSafeLoader") else yaml.SafeLoader)
+    if hasattr(yaml, "CSafeLoader"):
+        obj = yaml.load(raw, Loader=yaml.CSafeLoader)
+    else:
+        obj = yaml.safe_load(raw)
     groups = {}
     for group in obj["lists"]:
         name = group["name"]

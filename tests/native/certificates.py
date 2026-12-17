@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (base / name).symlink_to(root / "shared/native" / name)
 
     checker = base / "context"
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+    subprocess.run(["/usr/bin/cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
                     "-ffunction-sections", "-Wl,--gc-sections", "-I", str(runtime / "include"),
                     root / "tests/native/context.c", "-L", runtime / "lib", "-lssl", "-lcrypto",
                     "-o", checker], check=True)

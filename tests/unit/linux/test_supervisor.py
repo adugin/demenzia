@@ -205,7 +205,7 @@ class SessionHelper(unittest.TestCase):
 
     def test_limited_grant_has_no_enrollment_access(self):
         from xml.etree import ElementTree
-        xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")
+        xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")  # noqa: S314 - local policy
         self.assertEqual(len(xml.findall("action")), 1)
         self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
         self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
