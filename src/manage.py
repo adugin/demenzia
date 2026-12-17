@@ -160,6 +160,8 @@ def main(args):
     action, *rest = args
     with open("/run/demenzia-admin.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if action in {"devices", "register"} and Path("/var/lib/demenzia-upgrade/pending.json").exists():
+            raise RuntimeError("Не завершено обновление сервера")
         if action in {"prepare", "register", "bind"}:
             enroll(action, read_message(sys.stdin.buffer))
         elif action == "devices" and not rest:
