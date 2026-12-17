@@ -42,8 +42,14 @@ def repository(tmp_path, monkeypatch):
     run(GIT, "config", "user.name", "Test")
     run(GIT, "config", "user.email", "qa@example.invalid")
     run(GIT, "add", ".")
+    run(GIT, "add", "--chmod=+x", "--", ".githooks/pre-commit")
     run(GIT, "commit", "-qm", "clean")
     run(GIT, "config", "core.hooksPath", ".githooks")
+
+
+def test_repository_requires_an_executable_hook_in_the_index():
+    run(GIT, "update-index", "--chmod=-x", ".githooks/pre-commit")
+    assert b"Keep the hook executable" in run(*CHECK, success=False)
 
 
 def test_hook_rejects_a_forced_private_path():

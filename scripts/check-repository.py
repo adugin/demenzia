@@ -23,6 +23,8 @@ def git(*args, data=None):
 tracked = git("ls-files", "--cached", "--ignored", "--exclude-from=.gitignore", "-z")
 if tracked:
     raise SystemExit("Tracked files match private or generated file patterns")
+if not git("ls-files", "--stage", "--", ".githooks/pre-commit").startswith(b"100755 "):
+    raise SystemExit("Keep the hook executable with git add --chmod=+x -- .githooks/pre-commit")
 
 private = {
     ".env",
