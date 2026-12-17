@@ -32,15 +32,18 @@ def datagram(src, dst, msg):
                        socket.inet_aton(src), socket.inet_aton(dst)) + msg
 
 
-def relay(profile, client_path, server_path):
-    real = subprocess.Popen
+REAL_POPEN = subprocess.Popen
 
-    def unprivileged(cmd, **kwargs):
-        # A normal user cannot switch UIDs. The child still enforces geteuid() != 0.
-        assert cmd[0] == profiles.BASE / "bin/demenzia-transport"
-        assert kwargs.pop("user") == kwargs.pop("group") == "demenzia"
-        assert kwargs.pop("extra_groups") == [] and os.geteuid() != 0
-        return real(cmd, **kwargs)
+def unprivileged(cmd, **kwargs):
+    # A normal user cannot switch UIDs. The child still enforces geteuid() != 0.
+    if (cmd[0] != profiles.BASE / "bin/demenzia-transport" or os.geteuid() == 0
+            or kwargs.pop("user") != "demenzia" or kwargs.pop("group") != "demenzia"
+            or kwargs.pop("extra_groups") != []):
+        raise PermissionError()
+    return REAL_POPEN(cmd, **kwargs)
+
+
+def relay(profile, client_path, server_path):
 
     with ExitStack() as scope:
         own = scope.enter_context
