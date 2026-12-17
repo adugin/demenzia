@@ -41,7 +41,7 @@ Item {
                         active: page.online
                         locked: page.stateModel.locked
                         pending: page.stateModel.pending
-                        enabled: !page.stateModel.busy && !pending && page.stateModel.state !== "unknown"
+                        enabled: !page.stateModel.busy && !pending && (page.stateModel.state !== "unknown" || locked)
                         text: pending ? (active || page.stateModel.stopping ? "Отключение…" : "Подключение…")
                               : active ? "Отключить" : locked ? "Разблокировать" : page.hasNode ? "Подключить" : "Начать"
                         onClicked: {
@@ -66,6 +66,7 @@ Item {
                         visible: !page.online
                         size: 13; color: Theme.muted
                         text: page.stateModel.pending ? "Дождитесь ответа службы" : page.blocked ? "Трафик вне VPN заблокирован"
+                              : page.stateModel.state === "unknown" ? "Проверяем состояние сети"
                               : page.hasNode ? "Трафик идёт напрямую" : "Добавьте свой сервер для подключения"
                     }
                     Row {
@@ -87,7 +88,8 @@ Item {
         Card {
             visible: page.hasNode
             RowItem {
-                objectName: "serverSelector"; text: page.node.name || ""; hint: page.dataModel.prefs.hideIp ? "Собственный VPS" : (page.node.host || "")
+                objectName: "serverSelector"; text: page.node.name || ""
+                hint: page.dataModel.prefs.hideIp ? (page.node.guest ? "Гостевой доступ" : "Собственный VPS") : (page.node.host || "")
                 tile: true; glyph: "server"; iconColor: Theme.accent; trailing: "chevron-down"
                 enabled: !page.stateModel.busy
                 onClicked: Nav.sheet("servers")

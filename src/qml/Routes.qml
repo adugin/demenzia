@@ -11,14 +11,26 @@ ScreenPage {
     property string mode: vpn.info.routing.mode
     property var rules: vpn.info.routing.rules.slice()
     property string result
-    readonly property bool dirty: mode !== vpn.info.routing.mode || JSON.stringify(rules) !== JSON.stringify(vpn.info.routing.rules)
+    readonly property bool dirty: !!entry.text.trim() || mode !== vpn.info.routing.mode || JSON.stringify(rules) !== JSON.stringify(vpn.info.routing.rules)
     function settings() { return {"mode":mode, "rules":rules} }
+    function commit() {
+        if (entry.text.trim()) {
+            let parsed = vpn.parseRules(entry.text)
+            if (!parsed.length) return false
+            appendRules(parsed)
+            if (entry.text.trim()) return false
+        }
+        if (!vpn.saveRoutes(settings())) return false
+        mode = vpn.info.routing.mode
+        rules = vpn.info.routing.rules.slice()
+        return true
+    }
     function appendRules(items) {
         if (!items.length) return
         const next = rules.slice()
         for (let value of items) if (!next.includes(value)) next.push(value)
         if (next.length > 2048) { Nav.message("Слишком много правил. Используйте GeoSite", true); return }
-        if (next.length === rules.length) Nav.message("Правило уже в списке", false)
+        if (next.length === rules.length) { entry.clear(); Nav.message("Правило уже в списке", false) }
         else {
             rules = next
             result = ""
@@ -105,7 +117,7 @@ ScreenPage {
         text: vpn.live.locked ? "Отключите VPN для сохранения" : root.dirty ? "Сохранить маршруты" : "Маршруты сохранены"
         Layout.fillWidth: true
         enabled: root.dirty && !vpn.live.locked
-        onClicked: vpn.run("routing",root.settings())
+        onClicked: root.commit()
     }
     RowLayout {
         Layout.fillWidth: true

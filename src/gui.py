@@ -74,10 +74,18 @@ def show(preview=False, autostart=False):
         menu.addAction("Открыть DemenziaVPN", present)
         switch = menu.addAction("Подключить", lambda: api.run("toggle", {}))
         menu.addSeparator()
-        menu.addAction("Завершить приложение", lambda: app.quit() if not api.busy else present())
+        menu.addAction("Завершить приложение", lambda: window.requestExit() if not api.busy else present())
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: present() if reason in (
             QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+        notified = False
+        def hidden(visible):
+            nonlocal notified
+            if not visible and not notified and api.info["prefs"]["tray"] and api.info["prefs"]["notify"]:
+                notified = True
+                tray.showMessage("DemenziaVPN работает в трее",
+                                 "Для выхода нажмите на значок и выберите «Завершить приложение».")
+        window.visibleChanged.connect(hidden)
         def change():
             switch.setEnabled(not api.live["busy"] and not api.live["pending"])
             switch.setText("Отключить" if api.live["locked"] else "Подключить")
