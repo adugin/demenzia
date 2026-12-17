@@ -23,7 +23,7 @@ def state():
     services = {}
     for name in ("kuz", "magma", "p1024", "x768", "shield"):
         unit = "demenzia-shield" if name == "shield" else "demenzia-server@" + name
-        proc = subprocess.run(["systemctl", "is-active", unit + ".service"],
+        proc = subprocess.run(["/usr/bin/systemctl", "is-active", unit + ".service"],
                               capture_output=True, timeout=8, text=True)
         ready = (shield if name == "shield" else all((registry / name / f).is_file()
                  for f in ("key.pem", "local.pem", "peer.pem")))

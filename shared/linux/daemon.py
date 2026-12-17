@@ -187,7 +187,7 @@ def server(name):
     with contextlib.ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind(("0.0.0.0", profile.port))
+        listener.bind(("0.0.0.0", profile.port))  # noqa: S104 - public mTLS listener on the gateway
         device = f"dmzs{profile.link}"
         if any(name == device for _, name in socket.if_nameindex()):
             raise RuntimeError("Серверный интерфейс уже занят")

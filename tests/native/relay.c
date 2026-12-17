@@ -78,12 +78,39 @@ static int write_packet(const unsigned char *p, size_t n) {
 #define SSL_get_error(s,n) ((void)(s), (void)(n), tls_error)
 #define SSL_write(s,p,n) send_tls(p, n)
 #define SSL_read(s,p,n) receive_tls((unsigned char *)(p), n)
-#include "../shared/native/transport.c"
+#include "../../shared/native/transport.c"
 #undef main
+
+static void check_datagrams(uint32_t client) {
+    unsigned char frame[MTU+1] = {0x45};
+    memcpy(frame + 12, &client, sizeof(client));
+    for (size_t n = 0; n <= sizeof(frame); ++n) {
+        frame[2] = (unsigned char)(n >> 8);
+        frame[3] = (unsigned char)n;
+        assert(valid(frame, n, true, client) == (n >= 20 && n <= MTU));
+        assert(!valid(frame, n, false, client));
+        frame[3] ^= 1;
+        assert(!valid(frame, n, true, client));
+    }
+    frame[2] = 0;
+    frame[3] = 60;
+    for (unsigned header = 0; header <= 255; ++header) {
+        frame[0] = (unsigned char)header;
+        assert(valid(frame, 60, true, client) == (header >= 0x45 && header <= 0x4f));
+    }
+    frame[0] = 0x4f;
+    frame[3] = 59;
+    assert(!valid(frame, 59, true, client));
+    frame[3] = 60;
+    memcpy(frame + 16, &client, sizeof(client));
+    assert(valid(frame, 60, false, client));
+    assert(!valid(frame, 60, false, client ^ 1));
+}
 
 int main(void) {
     uint32_t ip;
     memcpy(&ip, packet + 12, 4);
+    check_datagrams(ip);
     assert(valid(packet, sizeof(packet), true, ip));
     assert(!valid(packet, sizeof(packet), false, ip));
     assert(!valid(packet, 19, true, ip));

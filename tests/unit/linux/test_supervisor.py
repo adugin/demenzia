@@ -8,8 +8,6 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "server/ubuntu")]
 import profiles
 import network
 import client
@@ -17,6 +15,8 @@ import gateway_bundle
 import manage
 import daemon
 import shield
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 class Shield(unittest.TestCase):
@@ -205,7 +205,7 @@ class SessionHelper(unittest.TestCase):
 
     def test_limited_grant_has_no_enrollment_access(self):
         from xml.etree import ElementTree
-        xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")
+        xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")  # noqa: S314 - local policy
         self.assertEqual(len(xml.findall("action")), 1)
         self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
         self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
@@ -513,7 +513,3 @@ class Status(unittest.TestCase):
         worker.transport.shutdown.assert_called_once_with(profiles.socket.SHUT_RDWR)
         worker.process.wait.assert_called_with(timeout=2)
         worker.process.kill.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

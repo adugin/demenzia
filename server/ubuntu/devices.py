@@ -43,7 +43,7 @@ def ssh_ports(port):
 def available(port):
     with socket.socket() as sock:
         try:
-            sock.bind(("0.0.0.0", port))
+            sock.bind(("0.0.0.0", port))  # noqa: S104 - test availability on all gateway interfaces
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise

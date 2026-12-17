@@ -9,15 +9,14 @@ import unittest
 from unittest.mock import patch
 
 os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1")
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
 import gui
-import desktop
 import manage
 import pairing
 import preferences
 import share
-from PySide6.QtCore import Qt, QPointF, QObject, QUrl, qInstallMessageHandler
+from PySide6.QtCore import Qt, QPointF, QUrl, qInstallMessageHandler
 from PySide6.QtTest import QTest
 
 node = dict(name="Домашний сервер", host="8.8.8.8", dns="1.1.1.1", user="root", port=22,

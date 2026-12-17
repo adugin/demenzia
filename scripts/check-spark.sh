@@ -9,20 +9,16 @@ if [[ $# -gt 1 || ( $# == 1 && $1 != --isolated-network ) ]]; then
 fi
 test -r build/desktop/ui.rcc
 bash scripts/check.sh
-bash scripts/check-relay.sh
-python3 -IB checks/certificates.py
-python3 -IB checks/paired_transport.py
-python3 -IB checks/application_scope.py
-python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("checks/dns_split.py", run_name="__main__")'
-python3 -IB checks/preferences.py
-python3 -IB checks/desktop_ui.py
-python3 -IB checks/qt_startup.py
+bash scripts/check-native.sh
+/usr/bin/python3 -IB tests/system/application_scope.py
+bash scripts/check-desktop.sh
 if [[ $# == 1 ]]; then
     image=python@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254
     docker run --rm --pull=never --network none --cgroupns=host --read-only \
       --tmpfs /run --tmpfs /tmp --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
       --security-opt no-new-privileges --mount type=bind,src=/usr,dst=/usr,readonly \
       --mount "type=bind,src=$PWD/shared/linux,dst=/app/shared/linux,readonly" \
-      --mount "type=bind,src=$PWD/checks,dst=/app/checks,readonly" \
-      "$image" /usr/bin/python3 -IB /app/checks/kernel_split.py --apps
+      --mount "type=bind,src=$PWD/clients/ubuntu/policy.py,dst=/app/clients/ubuntu/policy.py,readonly" \
+      --mount "type=bind,src=$PWD/tests/system,dst=/app/tests/system,readonly" \
+      "$image" /usr/bin/python3 -IB /app/tests/system/kernel_split.py --apps
 fi

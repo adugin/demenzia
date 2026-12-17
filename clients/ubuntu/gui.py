@@ -29,9 +29,10 @@ def create(app, *, preview=False, settings=None):
     api = Desktop(BUNDLE, preview=preview, settings=settings)
     engine.rootContext().setContextProperty("vpn", api)
     engine.load(QUrl("qrc:/ui/Main.qml"))
-    if not engine.rootObjects():
+    roots = engine.rootObjects()
+    if len(roots) != 1 or not isinstance(roots[0], QQuickWindow):
         raise RuntimeError("Ошибка загрузки QML")
-    return engine, api, engine.rootObjects()[0]
+    return engine, api, roots[0]
 
 
 def show(preview=False, autostart=False):

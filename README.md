@@ -34,7 +34,7 @@
 Проверенная платформа — Ubuntu 24.04 ARM64 с Python 3.12, glibc 2.39 и графическим сеансом. Нужны TUN, systemd, cgroup v2, systemd-resolved со стандартным stub, агент polkit и библиотеки Qt для соответствующего рабочего стола. Установите системные зависимости из доверенного репозитория Ubuntu.
 
 ```sh
-sudo apt-get install build-essential cmake perl curl ca-certificates git \
+sudo apt-get install build-essential cmake perl curl ca-certificates git python3-venv shellcheck \
   python3-pip python3-paramiko python3-jsonschema python3-cryptography python3-pil \
   python3-yaml python3-gi iproute2 nftables openssh-client pkexec dnsutils \
   libegl1 libgl1 libxkbcommon0 libfontconfig1 libxcb-cursor0 libxkbcommon-x11-0
@@ -43,6 +43,9 @@ sudo apt-get install build-essential cmake perl curl ca-certificates git \
 Выполняйте сборку от обычного пользователя из корня репозитория.
 
 ```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -Im pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r tools/requirements.txt
 bash scripts/check.sh
 bash scripts/build.sh
 bash scripts/compile.sh
@@ -71,7 +74,7 @@ bash scripts/check-spark.sh
 - [Клиент и интерфейс](docs/DESKTOP.md) и [правила polkit](docs/POLKIT.md)
 - [Общий контракт и проектирование мобильных адаптеров](docs/PLATFORMS.md)
 - [Результаты ревью клиента и сервера](docs/REVIEW.md)
-- [Разработка и проверки](CONTRIBUTING.md)
+- [Разработка](CONTRIBUTING.md) и [проверки качества](docs/QUALITY.md)
 - [Сообщение о проблеме безопасности](.github/SECURITY.md)
 
 Проект распространяется по [GNU GPL версии 3](LICENSE). Внешние библиотеки распространяются на условиях своих лицензий.

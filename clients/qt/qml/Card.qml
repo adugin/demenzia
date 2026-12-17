@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 
 Rectangle {
+    id: card
     default property alias content: column.data
     property int pad: 0
     property int gap: 0
@@ -12,8 +13,8 @@ Rectangle {
     border.color: Theme.light ? Theme.line : "#29292e"
     ColumnLayout {
         id: column
-        width: parent.width - parent.pad * 2
-        x: parent.pad; y: parent.pad
-        spacing: parent.gap
+        width: card.width - card.pad * 2
+        x: card.pad; y: card.pad
+        spacing: card.gap
     }
 }

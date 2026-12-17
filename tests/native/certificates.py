@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "shared/linux"))
 import profiles
 import manage
@@ -26,9 +26,9 @@ with tempfile.TemporaryDirectory() as tmp:
         (base / name).symlink_to(root / "shared/native" / name)
 
     checker = base / "context"
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+    subprocess.run(["/usr/bin/cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
                     "-ffunction-sections", "-Wl,--gc-sections", "-I", str(runtime / "include"),
-                    root / "checks/context.c", "-L", runtime / "lib", "-lssl", "-lcrypto",
+                    root / "tests/native/context.c", "-L", runtime / "lib", "-lssl", "-lcrypto",
                     "-o", checker], check=True)
 
     def reject(profile, cert, role):

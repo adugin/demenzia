@@ -1,8 +1,8 @@
 #!/bin/bash
-# Hash-pinned ARM64 wheels, unpacked without root or a running VPN.
+# Hash-pinned Linux wheels, unpacked without root or a running VPN.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $EUID != 0 && $(uname -m) == aarch64 ]]
+[[ $EUID != 0 && $(uname -m) =~ ^(aarch64|x86_64)$ ]]
 case "$1" in router|qtlib) ;; *) exit 2 ;; esac
 target=build/desktop/$1
 cache=build/qt-wheels
@@ -36,6 +36,5 @@ else
     mv -- "$stage" "$target"
 fi
 if [[ $1 == router ]]; then
-    python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("scripts/build-geosite.py", run_name="__main__")'
-    python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("checks/dns_split.py", run_name="__main__")'
+    /usr/bin/python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("scripts/build-geosite.py", run_name="__main__")'
 fi

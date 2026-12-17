@@ -1,7 +1,6 @@
 """Linux adapter for the versioned desktop model. All network jobs are asynchronous."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-import os
 from pathlib import Path
 import subprocess
 import threading

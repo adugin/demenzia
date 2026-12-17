@@ -17,7 +17,7 @@ ApplicationWindow {
     readonly property bool compact: height < 700
     property bool exiting: false
     function protectDraft(index) {
-        let page = stack.depth && tabIndex === 1 ? stack.get(0) : null
+        let page = stack.depth && tabIndex === 1 ? (stack.get(0) as Routes) : null
         if (!page || !page.dirty) return false
         draft.destination = index
         draft.open()
@@ -276,7 +276,11 @@ ApplicationWindow {
             }
             UiButton {
                 objectName: "saveDraft"; text: "Сохранить"; visible: !vpn.live.locked; Layout.fillWidth: true
-                onClicked: { if (stack.get(0).commit()) draft.proceed(); else draft.close() }
+                onClicked: {
+                    const page = stack.get(0) as Routes
+                    if (page && page.commit()) draft.proceed()
+                    else draft.close()
+                }
             }
             UiButton { objectName: "stayDraft"; text: "Продолжить редактировать"; Layout.fillWidth: true; kind: "secondary"; onClicked: draft.close() }
             UiButton { objectName: "dropDraft"; text: "Без сохранения"; Layout.fillWidth: true; kind: "danger"; onClicked: draft.proceed() }

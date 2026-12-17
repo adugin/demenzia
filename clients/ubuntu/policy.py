@@ -7,10 +7,8 @@ from pathlib import Path
 import re
 from functools import lru_cache
 
-from profiles import BASE
-
 POOL = ipaddress.IPv4Network("198.18.0.0/15")
-CATALOG = BASE / "geosite.json.gz"
+CATALOG = Path(__file__).resolve().with_name("geosite.json.gz")
 GEO = re.compile(r"[a-z0-9_!.-]{1,90}(?:@[a-z0-9_.-]{1,40})?")
 MAX_RULES = 2048
 MAX_BYTES = 48000

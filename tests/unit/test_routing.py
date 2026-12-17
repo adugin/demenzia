@@ -1,11 +1,7 @@
 """No network. Pure rule parsing, route selection and precedence."""
 import json
-from pathlib import Path
-import sys
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
 import policy
 
 
@@ -58,7 +54,3 @@ class Routes(unittest.TestCase):
                     {"mode": "exclude", "rules": ["a.org"] * 2049}):
             with self.assertRaises(ValueError):
                 policy.validate(raw)
-
-
-if __name__ == "__main__":
-    unittest.main()
