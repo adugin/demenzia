@@ -2,6 +2,7 @@
 from pathlib import Path
 from contextlib import ExitStack
 import select
+import errno
 import socket
 import sys
 import tempfile
@@ -113,7 +114,7 @@ if __name__ == "__main__":
     net.run("ip", "route", "add", "default", "via", "192.0.2.1", "dev", "outside")
     net.run("ip", "route", "add", "default", "via", "10.247.4.1", "dev", net.IFACE,
             "table", str(net.TABLE))
-    net.run("ip", "route", "add", "throw", "192.168.2.0/24", "table", str(net.TABLE))
+    net.run("ip", "route", "add", "throw", "192.168.2.0/24", "table", str(net.TABLE), "proto", "189")
     net.run("ip", "-4", "rule", "add", *net.RULE)
     if "--apps" in sys.argv:
         check_applications()
@@ -146,3 +147,25 @@ if __name__ == "__main__":
                 raise AssertionError("Unapproved mapping ignored")
             guard.remove()
             print(mode, "TCP, UDP, shared IP, CIDR, LAN, DNS, tamper detection OK")
+    guard = net.Firewall(net.GUARD)
+    guard.install(net.guard_rules("8.8.4.4", 46404, "1.1.1.1", ("192.168.2.0/24", "management")))
+    net.run("ip", "link", "delete", net.IFACE)
+    for tap in list(taps):
+        if taps[tap] == "tun":
+            tap.close()
+            del taps[tap]
+    guard.verify()
+    observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=True)
+    with socket.socket(type=socket.SOCK_DGRAM) as probe:
+        try:
+            probe.sendto(b"DemenziaVPN", ("192.0.2.42", 443))
+        except OSError as exc:
+            assert exc.errno in (errno.EACCES, errno.EPERM)
+        else:
+            raise AssertionError("unguarded packet after loss of TUN")
+    net.unlock()
+    assert not guard.marker.exists() and not guard.read()
+    assert str(net.TABLE) not in net.run("ip", "-4", "rule").stdout
+    assert "table " + str(net.TABLE) not in net.run("ip", "-4", "route", "show", "table", "all").stdout
+    observe("8.8.8.8", "wan", wan, "8.8.8.8")
+    print("TUN loss: public traffic blocked, local SSH preserved and direct egress restored after unlock")

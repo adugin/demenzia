@@ -1,11 +1,13 @@
 """Explicit live smoke test of an installed Linux client. Changes host routing."""
 import argparse
+import errno
 import hashlib
 import ipaddress
 import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -95,7 +97,29 @@ def check_filter(dns):
     log("SHIELD", "DNS over UDP/TCP blocked ads, allowed YouTube and example.org")
 
 
-def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, mode=None, apps=False):
+def interrupt(name, peer, dev):
+    # Simulate the supervisor disappearing before the explicit unlock step.
+    # Do not run the public DNS or HTTPS tests after the transport has gone.
+    guard = network.Firewall(network.GUARD)
+    owner = guard.marker.read_bytes()
+    command("systemctl", "stop", f"demenzia-client@{name}.service", timeout=32)
+    require(not Path("/sys/class/net", IFACE).exists(), "TUN remained after service stopped")
+    require(guard.marker.read_bytes() == owner and guard.owned(guard.read()), "guard lost on interruption")
+    require(route(peer) == dev, "LAN route lost on interruption")
+    # The documentation-only address cannot be a live user or a remote test service.
+    with socket.socket(type=socket.SOCK_DGRAM) as probe:
+        probe.settimeout(2)
+        try:
+            probe.sendto(b"DemenziaVPN", ("192.0.2.42", 443))
+        except OSError as exc:
+            require(exc.errno in (errno.EACCES, errno.EPERM), "unexpected packet failure")
+        else:
+            raise RuntimeError("unguarded packet after loss of TUN")
+    log("RECOVERY", name, "TUN gone, output denied, management route intact")
+
+
+def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, mode=None,
+          apps=False, recovery=False):
     log("BEGIN", name)
     timer = "demenzia-smoke-" + secrets.token_hex(6)
     command("systemd-run", "--on-active=150s", "--unit=" + timer, *MANAGE, "disconnect")
@@ -156,6 +180,8 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
         require(valid_dns(answer) and valid_dns(direct_dns), "DNS failed")
         expected = {"exclude": [baseline[0], host], "include": [host, baseline[1]]}.get(mode, [host] * len(SITES))
         require(observed == expected and min(delta) > 0, "egress mismatch")
+        if recovery:
+            interrupt(name, peer, dev)
         ok = True
     except Exception as exc:
         log("FAIL", name, str(exc)[:250])
@@ -189,6 +215,7 @@ def main():
     parser.add_argument("--lan-peer", required=True)
     parser.add_argument("--shield", action="store_true")
     parser.add_argument("--apps", action="store_true", help="Test the user scope using the first profile")
+    parser.add_argument("--recovery", action="store_true", help="Stop the first test service before explicit unlock")
     parser.add_argument("--split", action="store_true", help="Also test both modes using the first profile")
     parser.add_argument("names", nargs="+", choices=PROFILES)
     args = parser.parse_args()
@@ -210,7 +237,8 @@ def main():
         host, dns = public_ip(endpoint["host"]), public_ip(endpoint["dns"])
         require(host not in baseline, "already using gateway")
         results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield,
-                              apps=args.apps and name == args.names[0])
+                              apps=args.apps and name == args.names[0],
+                              recovery=args.recovery and name == args.names[0])
         if name == args.names[0] and args.split and results[name]:
             for mode in ("exclude", "include"):
                 results[mode] = trial(name, host, dns, peer, dev, direct, baseline, original, True, mode)
