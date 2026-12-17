@@ -236,6 +236,7 @@ def main():
     install.add_argument("profiles", choices=PROFILES, nargs="+")
     start = actions.add_parser("connect")
     start.add_argument("profile", choices=PROFILES)
+    start.add_argument("--host", type=public_ip)
     start.add_argument("--confirm-full-tunnel", required=True, action="store_true")
     manage = actions.add_parser("gateway")
     manage.add_argument("operation", choices=["start", "stop"])
@@ -250,7 +251,10 @@ def main():
     elif args.action == "gateway":
         remote(args.operation, args.host, args.user, args.ssh_port, args.profiles)
     elif args.action == "connect":
-        admin("connect", args.profile)
+        if args.host:
+            admin("connect", args.profile, "--options", data={"host": args.host})
+        else:
+            admin("connect", args.profile)
     elif args.action == "disconnect":
         admin("disconnect")
     else:

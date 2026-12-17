@@ -123,6 +123,26 @@ class Provisioning(unittest.TestCase):
                 create.assert_not_called()
                 self.assertFalse(list(Path(tmp).iterdir()))
 
+    def test_legacy_pin_and_per_server_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = profiles.client_path(root, "kuz", "1.1.1.1")
+            b = profiles.client_path(root, "kuz", "8.8.8.8")
+            self.assertNotEqual(a, b)
+            for path in (a, b):
+                path.mkdir(parents=True)
+                (path / "endpoint.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                profiles.client_path(root, "kuz")
+            legacy = root / "client/kuz"
+            legacy.mkdir()
+            (legacy / "endpoint.json").write_text('{"host":"9.9.9.9"}')
+            self.assertEqual(profiles.client_path(root, "kuz", "9.9.9.9"), legacy)
+            self.assertEqual(profiles.client_path(root, "kuz"), legacy)
+            self.assertEqual(profiles.client_path(root, "kuz", "8.8.8.8"), b)
+            with self.assertRaises(ValueError):
+                profiles.client_path(root, "kuz", "../../")
+
     def test_bind_cannot_move_existing_endpoint(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(manage, "ETC", Path(tmp)):
             path = Path(tmp) / "client/kuz"

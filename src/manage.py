@@ -10,7 +10,7 @@ import tempfile
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from profiles import ETC, PROFILES, public_ip, read_message
+from profiles import ETC, PROFILES, client_path, public_ip, read_message
 import network as net
 
 
@@ -62,30 +62,32 @@ def enroll(command, request):
     if not isinstance(request, dict) or not request or not request.keys() <= PROFILES.keys():
         raise ValueError("Неверный набор профилей")
     role = "server" if command == "register" else "client"
-    result, changes = {}, {}
+    result, changes, paths = {}, {}, {}
     for name, item in request.items():
         profile = PROFILES[name]
-        path = ETC / role / name
-        endpoint = path / "endpoint.json"
         if command == "register":
+            path = paths[name] = ETC / role / name
             changes[path / "peer.pem"] = check_pin(path, item, profile, "client")
             continue
         if command == "bind":
             if not isinstance(item, dict) or set(item) != {"host", "dns", "cert"}:
                 raise ValueError("Неверные данные профиля")
-            if not all((path / f).is_file() for f in ("local.pem", "key.pem")):
-                raise ValueError("Нет локальной пары ключа и сертификата")
             host, dns = public_ip(item["host"]), public_ip(item["dns"])
-            changes[path / "peer.pem"] = check_pin(path, item["cert"], profile, "server")
-            changes[endpoint] = json.dumps({"host": host, "dns": dns}).encode("ascii")
         else:
             host = public_ip(item)
+        path = paths[name] = client_path(ETC, name, host)
+        endpoint = path / "endpoint.json"
+        if command == "bind":
+            if not all((path / f).is_file() for f in ("local.pem", "key.pem")):
+                raise ValueError("Нет локальной пары ключа и сертификата")
+            changes[path / "peer.pem"] = check_pin(path, item["cert"], profile, "server")
+            changes[endpoint] = json.dumps({"host": host, "dns": dns}).encode("ascii")
         if endpoint.exists() and json.loads(endpoint.read_bytes())["host"] != host:
             raise ValueError("Профиль уже связан с другим сервером")
 
     # No pins or endpoint changes until all requested identities are valid.
     for name in request:
-        pem = PROFILES[name].identity(ETC / role / name, role)
+        pem = PROFILES[name].identity(paths[name], role)
         if command != "bind":
             result[name] = pem
     commit_files(changes)
@@ -105,18 +107,26 @@ def main(args):
             name, *flags = rest
             if flags and flags != ["--options"]:
                 raise ValueError("Параметры подключения не распознаны")
-            if name not in PROFILES or not (ETC / "client" / name / "endpoint.json").exists():
+            if name not in PROFILES:
                 raise ValueError("Профиль не установлен")
             guard = net.Firewall(net.GUARD)
             if guard.marker.exists() or guard.read() is not None:
                 raise RuntimeError("Сначала отключите предыдущий сеанс")
             options = Path(f"/run/demenzia-options-{name}.json")
+            config = {}
             if flags:
                 from policy import validate
                 data = read_message(sys.stdin.buffer)
-                if not isinstance(data, dict) or set(data) != {"policy", "dns"}:
+                if not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host"}:
                     raise ValueError("Неверные параметры подключения")
-                config = {"policy": validate(data["policy"]), "dns": public_ip(data["dns"])}
+                config["policy"] = validate(data.get("policy", policy.DEFAULT))
+                for key in ("dns", "host"):
+                    if key in data:
+                        config[key] = public_ip(data[key])
+            path = client_path(ETC, name, config.get("host"))
+            if not (path / "endpoint.json").is_file():
+                raise ValueError("Профиль не установлен")
+            if flags:
                 save(options, json.dumps(config).encode())
             else:
                 options.unlink(missing_ok=True)

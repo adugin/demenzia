@@ -204,3 +204,23 @@ def public_ip(value):
     if not ip.is_global or ip.is_multicast or ip.is_reserved:
         raise ValueError("Ожидается публичный IPv4-адрес")
     return str(ip)
+
+
+def client_path(root, name, host=None):
+    """Keep a legacy pin usable. Never reuse a key across different gateways."""
+    if name not in PROFILES:
+        raise ValueError("Неизвестный профиль")
+    base = root / "client"
+    legacy = base / name
+    saved = legacy / "endpoint.json"
+    if host is not None:
+        host = public_ip(host)
+        if saved.exists() and json.loads(saved.read_bytes())["host"] == host:
+            return legacy
+        return base / "nodes" / host / name
+    if saved.exists():
+        return legacy
+    choices = list((base / "nodes").glob("*/" + name + "/endpoint.json"))
+    if len(choices) > 1:
+        raise ValueError("Укажите адрес сервера")
+    return choices[0].parent if choices else legacy
