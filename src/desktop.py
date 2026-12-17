@@ -551,7 +551,7 @@ class Desktop(QObject):
                 return client.device_request(*args, request, node["dns"], **kwargs)
             if action == "shield":
                 return client.shield_request(*args, request, **kwargs)
-            if operation not in ("start", "stop", "restart", "status", "install-shield"):
+            if operation not in ("start", "stop", "restart", "status", "install-shield", "upgrade"):
                 raise ValueError("Неверное действие с сервером")
             result = client.remote(operation, *args, **kwargs)
             return result or client.remote("status", *args, **kwargs)
