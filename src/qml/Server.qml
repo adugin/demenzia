@@ -8,6 +8,7 @@ ScreenPage {
     property bool edit: false
     property bool reveal: false
     readonly property bool available: !vpn.live.locked && !vpn.live.busy
+    readonly property bool owner: vpn.info.capabilities.manage
     title: "Сервер"
     Card {
         RowItem {
@@ -21,20 +22,23 @@ ScreenPage {
     }
     ColumnLayout {
         visible: root.edit; Layout.fillWidth: true; spacing: 9
-        Section { text: "Название, пользователь, порт SSH и DNS" }
+        Section { text: root.owner ? "Название, пользователь, порт SSH и DNS" : "Название" }
         Field { id: label; text: root.node.name || ""; placeholderText: "Название"; maximumLength: 64 }
         RowLayout {
+            visible: root.owner
             Layout.fillWidth: true
             Field { id: login; text: root.node.user || ""; placeholderText: "Логин SSH"; maximumLength: 31 }
             Field { id: port; text: root.node.port || "22"; placeholderText: "Порт"; Layout.maximumWidth: 94; validator: IntValidator {bottom: 1; top: 65535} }
         }
-        Field { id: dns; text: root.node.dns || ""; placeholderText: "DNS в туннеле" }
-        Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: "Если на VPS работает AdGuard Home, запросы DNS направляются в него. Для смены адреса VPS добавьте новый сервер." }
+        Field { id: dns; visible: root.owner; text: root.node.dns || ""; placeholderText: "DNS в туннеле" }
+        Txt { visible: root.owner; Layout.fillWidth: true; color: Theme.muted; size: 13; text: "Если на VPS работает AdGuard Home, запросы DNS направляются в него. Для смены адреса VPS добавьте новый сервер." }
         UiButton { text: "Сохранить"; Layout.fillWidth: true; enabled: root.available; onClicked: vpn.run("edit",{name:label.text,user:login.text,port:port.text,dns:dns.text}) }
     }
-    Section { text: "Управление через SSH" }
-    Auth { id: auth }
-    UiButton { text: "Проверить сервер"; enabled: root.available; glyph: "refresh-cw"; Layout.fillWidth: true; onClicked: auth.execute({action:"status"}) }
+    RowItem { visible: root.owner; text: "Устройства и доступ"; glyph: "laptop"; onClicked: Nav.push("Devices") }
+    Section { text: root.owner ? "Управление через SSH" : "Гостевой доступ" }
+    Txt { visible: !root.owner; Layout.fillWidth: true; size: 14; color: Theme.muted; text: "Доступ к VPN выдал владелец сервера. Только он может управлять службами и настройками фильтрации." }
+    Auth { id: auth; visible: root.owner }
+    UiButton { visible: root.owner; text: "Проверить сервер"; enabled: root.available; glyph: "refresh-cw"; Layout.fillWidth: true; onClicked: auth.execute({action:"status"}) }
     Txt {
         visible: !!vpn.info.serverStatus.os; color: Theme.good; Layout.fillWidth: true; size: 14
         text: "Ubuntu " + (vpn.info.serverStatus.version || "") + "  ·  SSH доступен"
@@ -47,8 +51,8 @@ ScreenPage {
                 property var service: root.services[modelData.id]
                 glyph: "key-round"; text: modelData.title; iconColor: service && service.active ? Theme.good : Theme.muted
                 hint: "TCP " + modelData.port + (service ? service.active ? "  ·  Запущен" : "  ·  Остановлен" : "")
-                trailing: service && service.active ? "unplug" : "power"
-                enabled: root.available
+                trailing: !root.owner ? "" : service && service.active ? "unplug" : "power"
+                enabled: root.owner && root.available
                 onClicked: {
                     root.target = modelData.id
                     root.operation = service && service.active ? "stop" : "start"
@@ -70,7 +74,8 @@ ScreenPage {
             UiButton { text: "Подтвердить"; enabled: root.available; Layout.fillWidth: true; onClicked: { auth.execute({action:root.operation}, [root.target]); root.confirmText = "" } }
         }
     }
-    UiButton { text: "Добавить протоколы"; visible: vpn.info.protocols.length < 4; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Setup") }
+    UiButton { text: "Добавить протоколы"; visible: root.owner && vpn.info.protocols.length < 4; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Setup") }
+    UiButton { text: "Новый гостевой доступ"; visible: !root.owner; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Pair") }
     UiButton { text: "Установить DNS-фильтр"; visible: !!root.services.shield && !root.services.shield.registered; enabled: root.available; Layout.fillWidth: true; onClicked: auth.execute({action:"install-shield"}) }
     UiButton {
         text: "Убрать с устройства"; glyph: "trash-2"; kind: "danger"; Layout.fillWidth: true

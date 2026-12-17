@@ -14,7 +14,7 @@ ScreenPage {
         RowItem {
             visible: !!vpn.info.node.host
             text: vpn.info.node.name || ""; glyph: "server"; iconColor: Theme.accent; tile: true
-            hint: "Управление VPS, протоколы и DNS"; onClicked: Nav.push("Server")
+            hint: vpn.info.node.guest ? "Гостевое подключение" : "Управление VPS, протоколы и DNS"; onClicked: Nav.push("Server")
         }
         Divider { visible: !!vpn.info.node.host }
         RowItem { text: "Список серверов"; glyph: "globe"; detail: String(vpn.info.servers.length); trailing: "chevron-down"; onClicked: Nav.sheet("servers") }
