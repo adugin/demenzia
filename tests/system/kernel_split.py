@@ -1,9 +1,10 @@
-"""Run only inside a disposable Docker --network none container with NET_ADMIN."""
+"""Run only in an isolated test namespace, never on an active network."""
 
 from pathlib import Path
 from contextlib import ExitStack
 import select
 import errno
+import os
 import socket
 import sys
 import tempfile
@@ -41,7 +42,6 @@ def check_gateway_links():
 
 def check_applications():
     # The container needs read-only visibility of its actual cgroup path.
-    import os
     import re
 
     group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/").rstrip("/")
@@ -118,9 +118,28 @@ def observe(target, wanted, source, expected, port=443, tcp=False):
         assert wanted is None, (target, wanted, "missing packet")
 
 
+def isolated_user_namespace():
+    """Accept only a fresh PID 1 with a single, unprivileged host UID mapping."""
+    if sys.argv[1:] != ["--netns"] or os.getpid() != 1:
+        return False
+    mapping = Path("/proc/self/uid_map").read_text().split()
+    if len(mapping) != 3 or mapping[0] != "0" or mapping[1] == "0" or mapping[2] != "1":
+        return False
+    status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+    # CAP_NET_ADMIN and CAP_NET_RAW are sufficient for nftables and packet observation.
+    return (
+        all(int(status[field], 16) == 0x3000 for field in ("CapEff", "CapPrm", "CapBnd"))
+        and int(status["NoNewPrivs"]) == 1
+        and Path("/run").is_mount()
+        and Path("/tmp").is_mount()  # noqa: S108 - check the isolated mount, no file is created here
+    )
+
+
 if __name__ == "__main__":
-    if not Path("/.dockerenv").is_file() or {name for _, name in socket.if_nameindex()} != {"lo"}:
-        sys.exit("Requires an empty Docker network namespace")
+    if not (Path("/.dockerenv").is_file() or isolated_user_namespace()):
+        sys.exit("Use scripts/check-netns.sh or the isolated Docker test")
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        sys.exit("Requires an empty network namespace")
     check_gateway_links()
     wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.10"
     taps = {
