@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 [[ $EUID == 0 ]]
 case $1 in
     client) [[ $(uname -m) == aarch64 ]]
+            [[ -f build/desktop/geosite.json.gz && -d build/desktop/router/re2 ]]
             if [[ -n ${2:-} ]]; then
                 /usr/bin/python3 -IB -c 'import sys; sys.path.insert(0, "src"); import network; network.direct_lan(sys.argv[1])' "$2"
             fi
@@ -41,6 +42,11 @@ if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
     install -m644 src/{client,gui,password_ssh}.py "$prefix/"
+    install -m644 src/{policy,dnsworker,splitdns}.py "$prefix/"
+    install -m644 build/desktop/geosite.json.gz "$prefix/"
+    install -d -m755 "$prefix/router"
+    cp -a --no-preserve=ownership build/desktop/router/. "$prefix/router/"
+    chmod 755 "$prefix/router"
     if [[ -n ${2:-} ]]; then
         printf '%s\n' "$2" > "$prefix/lan.conf"
         chmod 644 "$prefix/lan.conf"

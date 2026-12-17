@@ -102,13 +102,29 @@ def main(args):
         if action in {"prepare", "register", "bind"}:
             enroll(action, read_message(sys.stdin.buffer))
         elif action == "connect":
-            name, = rest
+            name, *flags = rest
+            if flags and flags != ["--options"]:
+                raise ValueError("Параметры подключения не распознаны")
             if name not in PROFILES or not (ETC / "client" / name / "endpoint.json").exists():
                 raise ValueError("Профиль не установлен")
             guard = net.Firewall(net.GUARD)
             if guard.marker.exists() or guard.read() is not None:
                 raise RuntimeError("Сначала отключите предыдущий сеанс")
-            control("start", name)
+            options = Path(f"/run/demenzia-options-{name}.json")
+            if flags:
+                from policy import validate
+                data = read_message(sys.stdin.buffer)
+                if not isinstance(data, dict) or set(data) != {"policy", "dns"}:
+                    raise ValueError("Неверные параметры подключения")
+                config = {"policy": validate(data["policy"]), "dns": public_ip(data["dns"])}
+                save(options, json.dumps(config).encode())
+            else:
+                options.unlink(missing_ok=True)
+            try:
+                control("start", name)
+                print("{}")
+            finally:
+                options.unlink(missing_ok=True)
         elif action == "disconnect":
             for name in PROFILES:
                 control("stop", name)
