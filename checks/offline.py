@@ -160,6 +160,16 @@ class Provisioning(unittest.TestCase):
 
 
 class SessionHelper(unittest.TestCase):
+    def test_desktop_options_cross_admin_boundary(self):
+        request = {"host": "8.8.8.8", "dns": "1.1.1.1",
+                   "policy": {"mode": "exclude", "rules": ["*.ipify.org", "geosite:youtube"]}}
+        self.assertEqual(manage.connect_options(request), request)
+        default = manage.connect_options({"host": "8.8.8.8"})
+        self.assertEqual(default["policy"], {"mode": "all", "rules": []})
+        for bad in (None, ["host"], {"cmd": "true"}, {"host": "../"}, {"dns": "127.0.0.1"}):
+            with self.assertRaises(ValueError):
+                manage.connect_options(bad)
+
     def test_limited_grant_has_no_enrollment_access(self):
         from xml.etree import ElementTree
         xml = ElementTree.parse(ROOT / "units/org.demenzia.vpn.policy")
