@@ -148,11 +148,11 @@ class Profile:
 
     def validate_cert(self, pem, role):
         kind = "gost" if self.group == "-" else "hybrid"
-        drop = (dict(user="demenzia", group="demenzia", extra_groups=[])
-                if os.geteuid() == 0 else {})
+        drop = os.geteuid() == 0
         result = subprocess.run([BASE / "bin/demenzia-certcheck", kind, role, str(self.slot)],
                                 env=self.env, input=pem.encode("ascii"), timeout=10,
-                                cwd="/", **drop)
+                                cwd="/", user="demenzia" if drop else None,
+                                group="demenzia" if drop else None, extra_groups=[] if drop else None)
         if result.returncode:
             raise ValueError(f"Проверьте срок, роль и параметры сертификата для {self.title}")
 
@@ -180,7 +180,7 @@ class Profile:
                          str(fd), self.client, self.suite, self.group],
                         env=self.env, cwd="/", pass_fds=(sock.fileno(), fd),
                         user="demenzia", group="demenzia", extra_groups=[],
-                        stdin=child, stdout=subprocess.DEVNULL)
+                        stdin=child.fileno(), stdout=subprocess.DEVNULL)
                 return Worker(process, parent, transport)
             except BaseException:
                 if transport is not None:

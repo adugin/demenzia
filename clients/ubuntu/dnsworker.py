@@ -92,9 +92,9 @@ class LocalDNS(asyncio.DatagramProtocol):
     def connection_made(self, transport):
         self.transport = transport
 
-    def datagram_received(self, data, who):
-        if self.local_peer(who) and len(self.pending) < 96 and 12 <= len(data) <= 4096:
-            task = asyncio.create_task(self.udp(data, who))
+    def datagram_received(self, data, addr):
+        if self.local_peer(addr) and len(self.pending) < 96 and 12 <= len(data) <= 4096:
+            task = asyncio.create_task(self.udp(data, addr))
             self.pending.add(task)
             task.add_done_callback(self.pending.discard)
 

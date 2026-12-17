@@ -67,7 +67,7 @@ def enroll(command, request):
         if command == "bind":
             if not isinstance(item, dict) or set(item) != {"host", "dns", "cert"}:
                 raise ValueError("Неверные данные профиля")
-            host, dns = public_ip(item["host"]), public_ip(item["dns"])
+            host = public_ip(item["host"])
         else:
             host = public_ip(item)
         path = paths[name] = client_path(ETC, name, host)
@@ -75,6 +75,7 @@ def enroll(command, request):
         if endpoint.exists() and "channel" in json.loads(endpoint.read_bytes()):
             raise ValueError("Здесь уже установлен гостевой профиль")
         if command == "bind":
+            dns = public_ip(item["dns"])
             if not all((path / f).is_file() for f in ("local.pem", "key.pem")):
                 raise ValueError("Нет локальной пары ключа и сертификата")
             changes[path / "peer.pem"] = check_pin(path, item["cert"], profile, "server")
@@ -147,7 +148,7 @@ def connect_options(data):
     if (not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host", "apps"}
             or type(data.get("apps", False)) is not bool):
         raise ValueError("Неверные параметры подключения")
-    config = {"policy": policy.validate(data.get("policy", policy.DEFAULT))}
+    config: dict[str, dict | str | int] = {"policy": policy.validate(data.get("policy", policy.DEFAULT))}
     if data.get("apps"):
         # pkexec supplies this UID. The request may only opt in for the caller.
         uid = int(os.environ.get("PKEXEC_UID", "0"))
