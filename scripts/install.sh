@@ -83,7 +83,7 @@ else
     # Ship only the source files needed to provision a new gateway.
     install -m644 src/{daemon,network,profiles,manage,pairing}.py src/gost.cnf src/pq.cnf src/transport.c src/certcheck.c src/cert_policy.h "$prefix/src/"
     install -m644 src/{shield,devices}.py "$prefix/src/"
-    install -m644 scripts/install-shield.sh "$prefix/scripts/"
+    install -m644 scripts/install-shield.sh scripts/upgrade.py "$prefix/scripts/"
     install -m644 units/demenzia-shield*.service "$prefix/units/"
     install -m644 scripts/{bootstrap,build,compile,install}.sh "$prefix/scripts/"
     install -m644 units/demenzia-{server@,forward}.service "$prefix/units/"

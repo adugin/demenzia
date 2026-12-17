@@ -44,6 +44,19 @@ ScreenPage {
         text: "Ubuntu " + (vpn.info.serverStatus.version || "") + "  ·  SSH доступен"
     }
     Card {
+        visible: root.owner && !!vpn.info.serverStatus.installed && !vpn.info.serverStatus.devices
+        pad: 16; gap: 10
+        Txt { text: "Доступно обновление"; Layout.fillWidth: true; weight: Font.DemiBold }
+        Txt { text: "Добавляет гостевые устройства. Обновите в период простоя. Ключи и настройки DNS сохранятся."; size: 14; color: Theme.muted; Layout.fillWidth: true }
+        UiButton {
+            text: "Обновить компоненты"; Layout.fillWidth: true; enabled: root.available
+            onClicked: {
+                root.target = ""; root.operation = "upgrade"
+                root.confirmText = "Обновить службы VPN на VPS? Они ненадолго остановятся. Потребуется проверка нового входа по SSH."
+            }
+        }
+    }
+    Card {
         Repeater {
             model: vpn.info.protocols
             RowItem {
@@ -71,7 +84,7 @@ ScreenPage {
         RowLayout {
             Layout.fillWidth: true
             UiButton { text: "Отмена"; kind: "secondary"; Layout.fillWidth: true; onClicked: root.confirmText = "" }
-            UiButton { text: "Подтвердить"; enabled: root.available; Layout.fillWidth: true; onClicked: { auth.execute({action:root.operation}, [root.target]); root.confirmText = "" } }
+            UiButton { text: "Подтвердить"; enabled: root.available; Layout.fillWidth: true; onClicked: { auth.execute({action:root.operation}, root.target ? [root.target] : []); root.confirmText = "" } }
         }
     }
     UiButton { text: "Добавить протоколы"; visible: root.owner && vpn.info.protocols.length < 4; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Setup") }

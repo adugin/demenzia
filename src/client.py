@@ -36,7 +36,7 @@ SERVER_FILES = (
     "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
     "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
     "src/shield.py", "scripts/install-shield.sh", "units/demenzia-shield.service",
-    "units/demenzia-shield-net.service", "src/devices.py",
+    "units/demenzia-shield-net.service", "src/devices.py", "scripts/upgrade.py",
 )
 
 
@@ -165,6 +165,8 @@ def remote(action, host, user, ssh_port, names, password="", confirm=None):
         elif action == "restart":
             services(run, "stop", names)
             start_checked(run, args)
+        elif action == "upgrade":
+            return upgrade_gateway(run, args)
         elif action == "install-shield":
             state = inspect_gateway(run)
             if not state["installed"]:
@@ -174,6 +176,31 @@ def remote(action, host, user, ssh_port, names, password="", confirm=None):
                 return inspect_gateway(fresh)
         else:
             services(run, action, names)
+
+
+def upgrade_gateway(run, args):
+    state = inspect_gateway(run)
+    if not state["installed"]:
+        raise ValueError("Сначала установите сервер")
+    if state.get("devices"):
+        return state
+    ticket = secrets.token_hex(16)
+    cmd = "/usr/bin/python3 -IB /var/lib/demenzia-upgrade/upgrade.py "
+    run("/bin/bash -c " + shlex.quote(UNPACK + "python3 -IB scripts/upgrade.py apply " + ticket),
+        data=bundle(), timeout=350)
+    try:
+        with session(*args) as fresh:
+            updated = inspect_gateway(fresh)
+            if not updated.get("devices") or updated["services"] != state["services"]:
+                raise RuntimeError("После обновления изменился набор служб")
+            fresh(cmd + "commit " + ticket, timeout=80)
+            return updated
+    except Exception as exc:
+        try:
+            run(cmd + "rollback " + ticket, timeout=300)
+        except Exception:
+            raise RuntimeError("Нет подтверждения обновления. Проверьте SSH и состояние служб через 5 минут") from exc
+        raise RuntimeError("Проверка по SSH не завершилась. Повторно проверьте состояние сервера") from exc
 
 
 def inspect_gateway(run):
