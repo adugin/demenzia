@@ -76,6 +76,8 @@ else
         chmod 644 "$prefix/lan.conf"
     fi
     install -m755 scripts/demenzia /usr/local/bin/
+    install -Dm755 scripts/demenzia-session /usr/libexec/demenzia-session
+    install -Dm644 units/org.demenzia.vpn.policy /usr/share/polkit-1/actions/org.demenzia.vpn.policy
     install -m644 units/DemenziaVPN.desktop /usr/share/applications/
     # Ship only the source files needed to provision a new gateway.
     install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/pq.cnf src/transport.c src/certcheck.c src/cert_policy.h "$prefix/src/"
