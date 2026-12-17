@@ -1,10 +1,12 @@
 """Self-hosted gateway provisioning. No tunnel is opened by setup."""
 import argparse
+import contextlib
 import io
 import json
 import os
 from pathlib import Path
 import selectors
+import secrets
 import time
 import re
 import subprocess
@@ -90,6 +92,8 @@ def gateway(host, user, ssh_port, names):
         raise ValueError("Проверьте имя пользователя и порт SSH")
     if not names or len(names) != len(set(names)) or not set(names) <= PROFILES.keys():
         raise ValueError("Выберите профили")
+    if any(PROFILES[n].port == int(ssh_port) for n in names):
+        raise ValueError("Порт VPN совпадает с портом SSH")
     ssh = ["/usr/bin/ssh", "-F", "/dev/null", "-T", "-oBatchMode=yes",
            "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
            "-oUpdateHostKeys=no", "-oForwardAgent=no", "-oConnectTimeout=10",
@@ -98,13 +102,61 @@ def gateway(host, user, ssh_port, names):
     return ssh, root
 
 
-def remote(action, host, user, ssh_port, names):
+@contextlib.contextmanager
+def session(host, user, ssh_port, names, password, confirm):
+    ssh, root = gateway(host, user, ssh_port, names)
+    if password:
+        from password_ssh import login, execute
+        with login(host, user, int(ssh_port), password, confirm) as connection:
+            def run(command, **kwargs):
+                return execute(connection, root + command, **kwargs)
+            yield run
+    else:
+        def run(command, data=None, timeout=30, reply=False):
+            cmd = ssh + [root + command]
+            if reply:
+                return registration_reply(cmd, data, timeout)
+            subprocess.run(cmd, input=data, stdin=subprocess.DEVNULL if data is None else None,
+                           check=True, timeout=timeout)
+        yield run
+
+
+def services(run, action, names):
     if action not in ("start", "stop"):
         raise ValueError("Неверное действие")
-    ssh, root = gateway(host, user, ssh_port, names)
     units = " ".join(f"demenzia-server@{name}.service" for name in names)
-    subprocess.run(ssh + [root + f"systemctl {action} {units}"], check=True,
-                   timeout=150, stdin=subprocess.DEVNULL)
+    run(f"systemctl {action} {units}", timeout=150)
+
+
+def start_checked(run, args):
+    # An independent systemd timer survives loss of BOTH SSH connections.
+    names = args[3]
+    rollback = "demenzia-recovery-" + secrets.token_hex(8)
+    units = " ".join(f"demenzia-server@{name}.service" for name in names)
+    run(f"systemd-run --on-active=5min --unit={rollback} /usr/bin/systemctl stop {units}")
+    try:
+        services(run, "start", names)
+        with session(*args) as fresh:
+            fresh("/usr/sbin/sshd -t")
+            for name in names:
+                fresh(f"systemctl is-active --quiet demenzia-server@{name}.service")
+            fresh(f"systemctl stop {rollback}.timer")
+    except Exception as exc:
+        try:
+            services(run, "stop", names)
+            run(f"systemctl stop {rollback}.timer")
+        except Exception:
+            raise RuntimeError("Ошибка запуска или SSH. Запланирована остановка VPN через 5 минут") from exc
+        raise RuntimeError("Ошибка запуска или проверки SSH. Серверный VPN остановлен") from exc
+
+
+def remote(action, host, user, ssh_port, names, password="", confirm=None):
+    args = host, user, ssh_port, names, password, confirm
+    with session(*args) as run:
+        if action == "start":
+            start_checked(run, args)
+        else:
+            services(run, action, names)
 
 
 def registration_reply(cmd, certs, timeout=120):
@@ -136,24 +188,32 @@ def registration_reply(cmd, certs, timeout=120):
                     proc.kill()
 
 
-def provision(host, user, ssh_port, dns, names, progress=print):
+def provision(host, user, ssh_port, dns, names, progress=print, *,
+              password="", confirm=None, start=False):
     import shlex
     host, dns = public_ip(host), public_ip(dns)
-    ssh, root = gateway(host, user, ssh_port, names)
+    args = host, user, ssh_port, names, password, confirm
     progress("Проверка ключа SSH и прав на сервере")
-    subprocess.run(ssh + [root + "true"], check=True, timeout=30, stdin=subprocess.DEVNULL)
-    progress("Создание локальных ключей")
-    certs = admin("prepare", data=dict.fromkeys(names, host))
-    progress("Сборка сервера и установка зависимостей")
-    subprocess.run(ssh + [root + "/bin/bash -c " + shlex.quote(SETUP)],
-                   input=bundle(), check=True, timeout=3600)
-    progress("Закрепление сертификатов")
-    peers = registration_reply(
-        ssh + [root + "/usr/bin/python3 -IB /opt/demenzia/manage.py register"], certs)
-    if not isinstance(peers, dict) or set(peers) != set(names):
-        raise ValueError("Сервер вернул другой список профилей")
-    admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
-    progress("Установка завершена. Службы остановлены")
+    with session(*args) as run:
+        run("/usr/sbin/sshd -t")
+        run("""/bin/sh -ec 'test "$(uname -m)" = x86_64 && grep -qx ID=ubuntu /etc/os-release &&
+            test -c /dev/net/tun && test -d /run/systemd/system'""")
+        progress("Создание локальных ключей")
+        certs = admin("prepare", data=dict.fromkeys(names, host))
+        progress("Сборка сервера и установка зависимостей")
+        run("/bin/bash -c " + shlex.quote(SETUP), data=bundle(), timeout=3600)
+        progress("Повторный вход по SSH и закрепление сертификатов")
+        with session(*args) as fresh:
+            fresh("/usr/sbin/sshd -t")
+            peers = fresh("/usr/bin/python3 -IB /opt/demenzia/manage.py register",
+                          data=certs, reply=True, timeout=120)
+        if not isinstance(peers, dict) or set(peers) != set(names):
+            raise ValueError("Сервер вернул другой список профилей")
+        admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
+        if start:
+            progress("Запуск VPN на VPS и проверка нового входа по SSH")
+            start_checked(run, args)
+    progress("Профили установлены. SSH проверен")
 
 
 def main():

@@ -6,7 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -18,6 +18,28 @@ import daemon
 
 
 class Provisioning(unittest.TestCase):
+    def test_ssh_port_conflict(self):
+        with self.assertRaises(ValueError):
+            client.gateway("9.9.9.9", "root", 46404, ["kuz"])
+
+    @patch("client.session")
+    def test_fresh_login_before_cancelling_rollback(self, session):
+        run, fresh = Mock(), session.return_value.__enter__.return_value
+        args = ("9.9.9.9", "root", 22, ["kuz"], "", None)
+        client.start_checked(run, args)
+        self.assertIn("--on-active=5min", run.call_args_list[0].args[0])
+        self.assertIn("systemctl start demenzia-server@kuz", run.call_args_list[1].args[0])
+        session.assert_called_once_with(*args)
+        self.assertEqual(fresh.call_args_list[0].args[0], "/usr/sbin/sshd -t")
+        self.assertTrue(fresh.call_args_list[-1].args[0].endswith(".timer"))
+
+    @patch("client.session", side_effect=TimeoutError)
+    def test_ssh_loss_stops_gateway(self, session):
+        run = Mock()
+        with self.assertRaises(RuntimeError):
+            client.start_checked(run, ("9.9.9.9", "root", 22, ["kuz"], "", None))
+        self.assertIn("systemctl stop demenzia-server@kuz", run.call_args_list[2].args[0])
+
     def test_request_validation(self):
         for raw in (b'{"x":1,"x":2}', b'{"x":{"y":1,"y":2}}', b'{}' + b' ' * 65535):
             with self.assertRaises(ValueError):
@@ -182,6 +204,28 @@ class FirewallOwnership(unittest.TestCase):
             network.verify_route("9.9.9.9", dns)
 
 
+class SplitTunnel(unittest.TestCase):
+    @patch("network.run")
+    def test_direct_lan_only(self, run):
+        run.return_value.stdout = '[{"dev":"enP7s7","scope":"link"}]'
+        lan = network.direct_lan("192.168.2.0/24")
+        rules = network.guard_rules("9.9.9.9", 46404, "1.1.1.1", lan)
+        allow = 'oifname "enP7s7" ip daddr 192.168.2.0/24 accept'
+        self.assertGreater(rules.index(allow), rules.index("53, 853"))
+        self.assertNotIn(allow, network.guard_rules("9.9.9.9", 46404, "1.1.1.1"))
+        network.route("1.1.1.1", lan)
+        self.assertIn("throw", run.call_args_list[1].args)
+        self.assertIn("rule", run.call_args_list[3].args)
+        for bad in ("0.0.0.0/0", "9.9.9.0/24", "192.168.2.1/24"):
+            with self.assertRaises(ValueError):
+                network.direct_lan(bad)
+        for raw in ("[]", '[{"dev":"eth0","gateway":"10.0.0.1"}]',
+                    '[{"dev":"dmzvpn0","scope":"link"}]'):
+            run.return_value.stdout = raw
+            with self.assertRaises(ValueError):
+                network.direct_lan("192.168.2.0/24")
+
+
 class Gateway(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -259,12 +303,28 @@ class Status(unittest.TestCase):
 
     def test_worker_uses_private_descriptor_only_after_admission(self):
         with patch.object(profiles.socket, "send_fds", return_value=1) as grant:
-            worker = profiles.Worker(Mock(), Mock())
+            worker = profiles.Worker(Mock(), Mock(), MagicMock())
             worker.channel.recv.return_value = b"R"
             self.assertTrue(worker.authenticated())
             grant.assert_not_called()
             worker.grant(11)
             grant.assert_called_once_with(worker.channel, [b"G"], [11])
+
+    def test_worker_close_uses_control_channel(self):
+        worker = profiles.Worker(Mock(), Mock(), MagicMock())
+        worker.close()
+        worker.channel.close.assert_called_once()
+        worker.process.wait.assert_called_once_with(timeout=0.25)
+        worker.transport.shutdown.assert_not_called()
+        worker.process.kill.assert_not_called()
+
+    def test_close_pending_handshake(self):
+        worker = profiles.Worker(Mock(), Mock(), MagicMock())
+        worker.process.wait.side_effect = [profiles.subprocess.TimeoutExpired("tls", 0.25), 1]
+        worker.close()
+        worker.transport.shutdown.assert_called_once_with(profiles.socket.SHUT_RDWR)
+        worker.process.wait.assert_called_with(timeout=2)
+        worker.process.kill.assert_not_called()
 
 
 if __name__ == "__main__":

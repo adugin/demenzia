@@ -1,5 +1,6 @@
 """Only the privileged supervisor may call these Linux networking primitives."""
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -9,7 +10,7 @@ import socket
 import struct
 import subprocess
 
-from profiles import PROFILES, SAFE_PATH, public_ip
+from profiles import BASE, PROFILES, SAFE_PATH, public_ip
 
 IFACE = "dmzvpn0"
 TABLE = 45671
@@ -95,9 +96,34 @@ class Firewall:
         raise RuntimeError("Изменились правила сетевой защиты")
 
 
-def guard_rules(host, port, dns):
-    # Drop even established flows on other interfaces. Only the marked
-    # transport socket can bypass policy routing and the output filter.
+def lan_config():
+    path = BASE / "lan.conf"
+    return path.read_text(encoding="ascii").strip() if path.exists() else ""
+
+
+def direct_lan(cidr):
+    if not cidr:
+        return None
+    subnet = ipaddress.IPv4Network(cidr)
+    if not any(subnet.subnet_of(ipaddress.IPv4Network(block))
+               for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+        raise ValueError("Исключение должно быть частной подсетью IPv4")
+    routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", "main",
+                            "exact", str(subnet)).stdout)
+    if len(routes) != 1 or routes[0].get("scope") != "link" or routes[0].get("gateway"):
+        raise ValueError("Для исключения нужен прямой маршрут к подсети")
+    dev = routes[0].get("dev", "")
+    if (dev in ("lo", IFACE) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", dev)
+            or "linkdown" in routes[0].get("flags", [])):
+        raise ValueError("Недоступен интерфейс локальной сети")
+    return str(subnet), dev
+
+
+def guard_rules(host, port, dns, lan=None):
+    bypass = ""
+    if lan:
+        subnet, dev = lan
+        bypass = f'add rule inet {GUARD} output oifname "{dev}" ip daddr {subnet} accept\n'
     return f"""create table inet {GUARD}
 add chain inet {GUARD} output {{ type filter hook output priority 100; policy drop; }}
 add rule inet {GUARD} output oifname "lo" accept
@@ -105,7 +131,7 @@ add rule inet {GUARD} output meta nfproto ipv6 drop
 add rule inet {GUARD} output meta mark {MARK} ip daddr {public_ip(host)} tcp dport {int(port)} accept
 add rule inet {GUARD} output oifname "{IFACE}" ip daddr {public_ip(dns)} meta l4proto {{ tcp, udp }} th dport 53 accept
 add rule inet {GUARD} output meta l4proto {{ tcp, udp }} th dport {{ 53, 853 }} drop
-add rule inet {GUARD} output oifname "{IFACE}" accept
+{bypass}add rule inet {GUARD} output oifname "{IFACE}" accept
 add chain inet {GUARD} forward {{ type filter hook forward priority 100; policy drop; }}
 """
 
@@ -121,7 +147,10 @@ def preflight():
         raise ValueError("Таблица маршрутизации занята")
 
 
-def route(dns):
+def route(dns, lan=None):
+    # Install the exception before selecting this table, including for existing SSH flows.
+    if lan:
+        run("ip", "-4", "route", "add", "throw", lan[0], "table", str(TABLE), "proto", "189")
     run("ip", "-4", "route", "add", "default", "dev", IFACE, "table", str(TABLE))
     run("ip", "-4", "rule", "add", *RULE)
     run("resolvectl", "dns", IFACE, public_ip(dns))
@@ -144,8 +173,13 @@ def route_device(host, marked=False):
     return routes[0]["dev"]
 
 
-def verify_route(host, dns):
+def verify_route(host, dns, lan=None):
     resolver_ready()
+    if lan:
+        routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", str(TABLE),
+                                "type", "throw", "exact", lan[0]).stdout)
+        if len(routes) != 1 or direct_lan(lan[0]) != lan:
+            raise RuntimeError("Изменилось исключение для локальной сети")
     for option, expected in (("dns", dns), ("domain", "~."), ("default-route", "yes")):
         status = run("resolvectl", option, IFACE).stdout
         if status.partition(":")[2].split() != [expected]:
@@ -173,6 +207,13 @@ def unlock():
         rules = json.loads(run("ip", "-j", "-4", "rule", "show").stdout)
         if any(str(r.get("table")) == str(TABLE) for r in rules):
             raise RuntimeError("Осталось правило маршрутизации")
+        # The kernel removes the TUN default when the device closes, but not a throw route.
+        routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", "all",
+                                "type", "throw", "proto", "189").stdout)
+        for route in routes:
+            if str(route.get("table")) == str(TABLE):
+                run("ip", "-4", "route", "del", "throw", route["dst"],
+                    "table", str(TABLE), "proto", "189")
         guard.remove()
 
 

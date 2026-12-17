@@ -36,11 +36,12 @@ def client(name):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         profile.check_installed(path, "client")
         net.preflight()
+        lan = net.direct_lan(net.lan_config())
         if any(device == net.IFACE for _, device in socket.if_nameindex()):
             raise RuntimeError("Интерфейс уже занят")
         # Install the fail-closed policy before activating a new interface.
         guard = net.Firewall(net.GUARD)
-        guard.install(net.guard_rules(host, profile.port, dns))
+        guard.install(net.guard_rules(host, profile.port, dns, lan))
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
         sock = stack.enter_context(socket.socket())
@@ -53,8 +54,8 @@ def client(name):
         if not worker.authenticated():
             raise RuntimeError("Ошибка взаимной аутентификации")
         stack.callback(net.run, "resolvectl", "revert", net.IFACE, check=False)
-        net.route(dns)
-        net.verify_route(host, dns)
+        net.route(dns, lan)
+        net.verify_route(host, dns, lan)
         guard.verify()
         worker.grant(tun)
         if worker.channel.recv(2) != b"A":
@@ -65,7 +66,7 @@ def client(name):
                 worker.process.wait(timeout=5)
             except TimeoutExpired:
                 guard.verify()
-                net.verify_route(host, dns)
+                net.verify_route(host, dns, lan)
         raise RuntimeError("Канал закрыт. Для снятия блокировки нажмите «Отключить»")
 
 
