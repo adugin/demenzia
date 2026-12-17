@@ -1,0 +1,88 @@
+"""Run only inside a disposable Docker --network none container with NET_ADMIN."""
+from pathlib import Path
+import select
+import socket
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import network as net
+
+
+def link(device, source, next_hop):
+    tap = "tap" + device
+    net.run("ip", "link", "add", device, "type", "veth", "peer", "name", tap)
+    for name in (device, tap):
+        net.run("ip", "link", "set", name, "up")
+    net.run("ip", "addr", "add", source + "/24", "dev", device)
+    mac = Path("/sys/class/net", tap, "address").read_text().strip()
+    net.run("ip", "neigh", "add", next_hop, "lladdr", mac, "nud", "permanent", "dev", device)
+    sniffer = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0800))
+    sniffer.bind((tap, 0))
+    return sniffer
+
+
+def observe(target, wanted, source, expected, port=443, tcp=False):
+    with socket.socket(type=socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as app:
+        app.setblocking(False)
+        if tcp:
+            app.connect_ex((target, port))
+        else:
+            try:
+                app.sendto(b"test", (target, port))
+            except PermissionError:
+                pass
+        until = time.monotonic() + 0.25
+        while time.monotonic() < until:
+            for sock in select.select(list(taps), [], [], max(0, until - time.monotonic()))[0]:
+                frame = sock.recv(2048)
+                if len(frame) < 38 or frame[23] != (6 if tcp else 17):
+                    continue
+                got = (taps[sock], socket.inet_ntoa(frame[26:30]), socket.inet_ntoa(frame[30:34]))
+                assert got == (wanted, source, expected), (target, got, (wanted, source, expected))
+                return
+        assert wanted is None, (target, wanted, "missing packet")
+
+
+if __name__ == "__main__":
+    if not Path("/.dockerenv").is_file() or {name for _, name in socket.if_nameindex()} != {"lo"}:
+        sys.exit("Requires an empty Docker network namespace")
+    wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.235"
+    taps = {link("outside", wan, "192.0.2.1"): "wan",
+            link(net.IFACE, tun, "10.247.4.1"): "tun",
+            link("management", lan, "192.168.2.236"): "lan"}
+    net.run("ip", "route", "add", "default", "via", "192.0.2.1", "dev", "outside")
+    net.run("ip", "route", "add", "default", "via", "10.247.4.1", "dev", net.IFACE,
+            "table", str(net.TABLE))
+    net.run("ip", "route", "add", "throw", "192.168.2.0/24", "table", str(net.TABLE))
+    net.run("ip", "-4", "rule", "add", *net.RULE)
+    for mode in ("exclude", "include"):
+        with tempfile.TemporaryDirectory() as folder:
+            guard = net.Firewall(net.GUARD, Path(folder))
+            policy = {"mode": mode, "rules": ["*.example.org", "2.3.4.0/24", "1.1.1.1"]}
+            guard.install(net.guard_rules("8.8.4.4", 46404, "1.1.1.1", ("192.168.2.0/24", "management"),
+                                          policy=policy, wan="outside"))
+            guard.add_targets([("198.18.1.3", "8.8.8.8")])
+            guard.verify()
+            matched, other = (("wan", wan), ("tun", tun))
+            if mode == "include":
+                matched, other = other, matched
+            for tcp in (False, True):
+                observe("198.18.1.3", *matched, "8.8.8.8", tcp=tcp)
+                observe("8.8.8.8", *other, "8.8.8.8", tcp=tcp)
+                observe("2.3.4.5", *matched, "2.3.4.5", tcp=tcp)
+                observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=tcp)
+                observe("1.1.1.1", "tun", tun, "1.1.1.1", port=53, tcp=tcp)
+            observe("198.19.1.4", None, None, None)
+            observe("9.9.9.9", None, None, None, port=53)
+            guard.verify()
+            net.run("nft", "-f", "-", data=f"add element inet {net.GUARD} targets {{ 198.18.1.4 : 8.8.8.8 }}\n")
+            try:
+                guard.verify()
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Unapproved mapping ignored")
+            guard.remove()
+            print(mode, "TCP, UDP, shared IP, CIDR, LAN, DNS, tamper detection OK")
