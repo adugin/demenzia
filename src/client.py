@@ -80,6 +80,22 @@ def local_status():
         return "Статус неизвестен"
 
 
+def check_egress():
+    """One explicit HTTPS test. No curlrc, inherited proxy, redirects, cookies or client IDs."""
+    from network import run
+    try:
+        response = run("/usr/bin/curl", "--disable", "--ipv4", "--silent", "--fail",
+                       "--noproxy", "*", "--proto", "=https", "--user-agent", "",
+                       "--max-time", "6", "--connect-timeout", "4", "--max-filesize", "64",
+                       "--write-out", "\n%{response_code}", "https://api.ipify.org")
+        address, _, code = response.stdout.rpartition("\n")
+        if code != "200" or len(address) > 64:
+            raise ValueError()
+        return public_ip(address.strip())
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("Не удалось проверить IPv4. Проверьте сеть и доступность ipify") from exc
+
+
 def admin(action, *args, data=None):
     if action in {"connect", "disconnect"}:
         cmd = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/libexec/demenzia-session", action, *args]

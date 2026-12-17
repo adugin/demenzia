@@ -239,6 +239,25 @@ class DesktopTests(unittest.TestCase):
         self.api._favorites.clear()
         self.api._programs = []
 
+    def test_diagnostics_is_opt_in_and_discards_result(self):
+        with patch("desktop.client.check_egress", return_value=node["host"]) as check:
+            self.api.preview = False
+            self.api.navigate.emit("Diagnostics")
+            QTest.qWait(220)
+            check.assert_not_called()
+            self.click("checkEgress")
+            self.assertEqual(self.item("ipResult").property("text"), "Адрес скрыт")
+            self.click("ipResult")
+            self.assertEqual(self.item("ipResult").property("text"), node["host"])
+            self.click("ipResult")
+            self.assertEqual(self.item("ipResult").property("text"), "Адрес скрыт")
+            self.assertTrue(self.api.info["egress"]["matches"])
+            self.assertNotIn(node["host"], self.api.info["diagnostic"])
+            self.window.back()
+            QTest.qWait(220)
+            self.assertFalse(self.api.info["egress"])
+            check.assert_called_once()
+
     def test_filter_editor_uses_server_data(self):
         self.click("tab2")
         self.api._shield = dict(enabled=True, allow=["safe.example"], block=["ad.example"],

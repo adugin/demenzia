@@ -16,7 +16,10 @@ ScreenPage {
         RowItem { visible: !!vpn.info.lan; text: vpn.info.lan; hint: "Прямая локальная сеть и SSH"; glyph: "network"; trailing: "lock-keyhole"; onClicked: Nav.tab(1) }
         Divider { visible: !!vpn.info.lan }
         RowItem { text: "Правила маршрутизации"; detail: vpn.info.routing.rules.length + " правил"; glyph: "git-fork"; onClicked: Nav.tab(1) }
+        Divider {}
+        RowItem { text: "Приложения в обход VPN"; detail: vpn.live.appRouting ? "Активно" : "Неактивно"; glyph: "monitor"; onClicked: Nav.push("Applications") }
     }
+    RowItem { text: "Проверить адрес выхода"; glyph: "globe"; onClicked: Nav.push("Diagnostics") }
     Section { text: "Протокол и DNS" }
     Card {
         RowItem { text: vpn.info.protocol.title || "Нет сервера"; hint: vpn.info.protocol.hint || ""; glyph: "key-round"; onClicked: if (vpn.info.node.host) Nav.sheet("protocols"); else Nav.push("Setup") }

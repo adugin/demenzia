@@ -14,7 +14,7 @@ case $1 in
                 echo 'Install python3-paramiko python3-jsonschema python3-cryptography python3-pil python3-gi' >&2
                 exit 1
             }
-            for cmd in ssh pkexec nft resolvectl ip ss systemd-run; do command -v "$cmd" >/dev/null; done ;;
+            for cmd in ssh pkexec nft resolvectl ip ss curl systemd-run; do command -v "$cmd" >/dev/null; done ;;
     server) [[ $(uname -m) == x86_64 && -f /etc/os-release ]]
             grep -qx 'ID=ubuntu' /etc/os-release ;;
     *) exit 2 ;;
