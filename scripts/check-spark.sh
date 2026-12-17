@@ -9,9 +9,7 @@ if [[ $# -gt 1 || ( $# == 1 && $1 != --isolated-network ) ]]; then
 fi
 test -r build/desktop/ui.rcc
 bash scripts/check.sh
-bash scripts/check-relay.sh
-/usr/bin/python3 -IB tests/native/certificates.py
-/usr/bin/python3 -IB tests/native/paired_transport.py
+bash scripts/check-native.sh
 /usr/bin/python3 -IB tests/system/application_scope.py
 /usr/bin/python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("tests/desktop/dns_split.py", run_name="__main__")'
 /usr/bin/python3 -IB tests/desktop/preferences.py
