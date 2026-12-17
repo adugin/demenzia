@@ -16,6 +16,8 @@ IFACE = "dmzvpn0"
 TABLE = 45671
 MARK = 0xD3E1
 GUARD = "demenzia_lock"
+SHIELD_IP = "10.247.0.53"
+SHIELD_PORT = 5453
 RULE = ["not", "priority", "1", "fwmark", str(MARK), "lookup", str(TABLE),
         "protocol", "189"]
 
@@ -291,6 +293,7 @@ def server_rules(profile, wan):
     # cloud metadata, multicast and other VPN clients.
     return f"""create table inet {table}
 add chain inet {table} input {{ type filter hook input priority -10; policy accept; }}
+add rule inet {table} input iifname "{name}" ip saddr {ip} ip daddr {SHIELD_IP} meta l4proto {{ tcp, udp }} th dport {SHIELD_PORT} ct status dnat accept
 add rule inet {table} input iifname "{name}" drop
 add chain inet {table} forward {{ type filter hook forward priority -10; policy accept; }}
 add rule inet {table} forward iifname "{name}" ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }} drop

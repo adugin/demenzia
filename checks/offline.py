@@ -15,6 +15,37 @@ import network
 import client
 import manage
 import daemon
+import shield
+
+
+class Shield(unittest.TestCase):
+    def test_reserved_dns_endpoint(self):
+        rules = shield.dns_rules()
+        self.assertIn('iifname "dmzs*" ip saddr 10.247.0.0/16', rules)
+        self.assertIn('th dport 53 dnat ip to 10.247.0.53:5453', rules)
+        self.assertIn("ip daddr 10.247.0.53 drop", rules)
+        for profile in profiles.PROFILES.values():
+            guard = network.server_rules(profile, "eth0")
+            self.assertIn(f"ip saddr {profile.client} ip daddr 10.247.0.53", guard)
+            self.assertIn("th dport 5453 ct status dnat accept", guard)
+
+    def test_filter_inputs(self):
+        self.assertEqual(shield.domains(["Example.com.", "example.com"]), ["example.com"])
+        for source in ([True], [999], ["https://third.party"]):
+            with self.assertRaises(ValueError):
+                shield.entries(source)
+        for entry in ("@@||abc.ru", "https://foo.bar", "example.com\n||x.com", "a/b.example"):
+            with self.assertRaises(ValueError):
+                shield.domains([entry])
+
+    @patch("shield.api")
+    def test_restore_lists_on_rejected_change(self, api):
+        before = {"filters": shield.entries([34]), "enabled": True, "interval": 24, "user_rules": []}
+        api.side_effect = [before, {}, OSError(), {}, {}, {}]
+        with self.assertRaises(OSError):
+            shield.set_policy(dict(enabled=True, sources=[1], allow=[], block=[]))
+        self.assertFalse(api.call_args_list[3].args[1]["data"]["enabled"])
+        self.assertEqual(api.call_args_list[-1].args[1], {"enabled": True, "interval": 24})
 
 
 class Provisioning(unittest.TestCase):

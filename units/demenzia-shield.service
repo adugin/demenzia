@@ -1,0 +1,28 @@
+[Unit]
+Description=DemenziaVPN private AdGuard Home resolver
+Requires=demenzia-shield-net.service
+After=demenzia-shield-net.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=demenzia-dns
+Group=demenzia-dns
+WorkingDirectory=/var/lib/demenzia-shield
+ExecStart=/usr/bin/env -- /opt/demenzia/bin/AdGuardHome --no-check-update --work-dir /var/lib/demenzia-shield --config /var/lib/demenzia-shield/AdGuardHome.yaml
+Restart=on-failure
+RestartSec=3
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/var/lib/demenzia-shield
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitCORE=0
