@@ -9,11 +9,18 @@ from pathlib import Path
 import socket
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 BASE = Path("/opt/demenzia")
 ETC = Path("/etc/demenzia")
 SAFE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+GUEST_CHANNELS = range(16, 32)
+
+
+def guest_name(channel):
+    if type(channel) is not int or channel not in GUEST_CHANNELS:
+        raise ValueError("Недопустимый номер гостевого канала")
+    return f"device{channel}"
 
 
 class Worker:
@@ -63,18 +70,28 @@ class Profile:
     title: str
     suite: str
     group: str = "-"
+    channel: int | None = None
+
+    def guest(self, channel):
+        # The certificate slot always identifies the cipher suite, even for a guest.
+        guest_name(channel)
+        return replace(self, channel=channel)
+
+    @property
+    def link(self):
+        return self.slot if self.channel is None else self.channel
 
     @property
     def port(self):
-        return 46400 + self.slot
+        return 46400 + self.link
 
     @property
     def client(self):
-        return f"10.247.{self.slot}.2"
+        return f"10.247.{self.link}.2"
 
     @property
     def gateway(self):
-        return f"10.247.{self.slot}.1"
+        return f"10.247.{self.link}.1"
 
     @property
     def env(self):
@@ -182,6 +199,16 @@ PROFILES = {
     "p1024": Profile(3, "P-384 + ML-KEM-1024 · основной", AES, "SecP384r1MLKEM1024"),
     "x768": Profile(1, "X25519 + ML-KEM-768 · экспериментальный", AES, "X25519MLKEM768"),
 }
+
+
+def server_profile(root, name):
+    if name in PROFILES:
+        return PROFILES[name]
+    for channel in GUEST_CHANNELS:
+        if name == guest_name(channel):
+            link = json.loads((root / "server" / name / "link.json").read_bytes())
+            return PROFILES[link["profile"]].guest(channel)
+    raise ValueError("Неизвестный серверный профиль")
 
 
 def read_message(stream):
