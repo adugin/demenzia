@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import shlex
 import secrets
 import time
 import re
@@ -18,14 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from network import Firewall, GUARD
 from profiles import BASE, PROFILES, public_ip, read_message
 
-SETUP = """set -eu
+UNPACK = """set -eu
 umask 077
 dir=$(mktemp -d /var/tmp/demenzia.XXXXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 cd "$dir"
 tar --no-same-owner -xf -
 umask 022
-bash scripts/bootstrap.sh
 """
 
 
@@ -155,10 +155,68 @@ def start_checked(run, args):
 def remote(action, host, user, ssh_port, names, password="", confirm=None):
     args = host, user, ssh_port, names, password, confirm
     with session(*args) as run:
+        if action == "status":
+            return inspect_gateway(run)
         if action == "start":
+            ensure_started(run, args, inspect_gateway(run))
+        elif action == "restart":
+            services(run, "stop", names)
             start_checked(run, args)
+        elif action == "install-shield":
+            state = inspect_gateway(run)
+            if not state["installed"]:
+                raise ValueError("Сначала установите сервер")
+            ensure_runtime(run, state, True, lambda text: None)
+            with session(*args) as fresh:
+                return inspect_gateway(fresh)
         else:
             services(run, action, names)
+
+
+def inspect_gateway(run):
+    probe = Path(__file__).resolve().with_name("gateway_probe.py").read_text(encoding="utf-8")
+    state = run("/usr/bin/python3 -IB -c " + shlex.quote(probe), data={}, reply=True, timeout=65)
+    if (not isinstance(state, dict) or state.get("os") != "ubuntu" or state.get("arch") != "x86_64"
+            or not state.get("tun") or not state.get("systemd")):
+        raise ValueError("Требуется Ubuntu x86-64 с systemd и /dev/net/tun")
+    if state.get("partial"):
+        raise ValueError("На VPS неполная установка. Существующие ключи и файлы сохранены")
+    if type(state.get("installed")) is not bool or set(state.get("services", {})) != {*PROFILES, "shield"}:
+        raise ValueError("Не удалось проверить установленную версию")
+    for service in state["services"].values():
+        if any(type(service.get(key)) is not bool for key in ("active", "registered")):
+            raise ValueError("Сервер вернул неверный статус служб")
+    return state
+
+
+def ensure_runtime(run, state, shield, progress):
+    setup = []
+    if not state["installed"]:
+        progress("Сборка и установка сервисов на VPS")
+        setup.append("bash scripts/bootstrap.sh")
+    else:
+        progress("Сервер уже установлен. Сохраняем работающие службы")
+    if shield and not state["services"]["shield"]["registered"]:
+        progress("Установка DNS-фильтра на сервере")
+        setup.append("bash scripts/install-shield.sh")
+    if setup:
+        run("/bin/bash -c " + shlex.quote(UNPACK + "\n".join(setup)), data=bundle(), timeout=3600)
+    elif shield and not state["services"]["shield"]["active"]:
+        run("systemctl start demenzia-shield.service", timeout=120)
+    if shield:
+        run("/usr/bin/python3 -IB /opt/demenzia/shield.py ready", timeout=100)
+
+
+def ensure_started(run, args, state):
+    # A failed check must never tear down an unrelated, previously active service.
+    idle = [name for name in args[3] if not state["services"][name]["active"]]
+    if idle:
+        start_checked(run, (*args[:3], idle, *args[4:]))
+    else:
+        with session(*args) as fresh:
+            fresh("/usr/sbin/sshd -t")
+            for name in args[3]:
+                fresh(f"systemctl is-active --quiet demenzia-server@{name}.service")
 
 
 def registration_reply(cmd, certs, timeout=120):
@@ -198,19 +256,14 @@ def shield_request(host, user, ssh_port, names, request, password="", confirm=No
 
 def provision(host, user, ssh_port, dns, names, progress=print, *,
               password="", confirm=None, start=False, shield=False):
-    import shlex
     host, dns = public_ip(host), public_ip(dns)
     args = host, user, ssh_port, names, password, confirm
     progress("Проверка ключа SSH и прав на сервере")
     with session(*args) as run:
-        run("/usr/sbin/sshd -t")
-        run("""/bin/sh -ec 'test "$(uname -m)" = x86_64 && grep -qx ID=ubuntu /etc/os-release &&
-            test -c /dev/net/tun && test -d /run/systemd/system'""")
+        state = inspect_gateway(run)
         progress("Создание локальных ключей")
         certs = admin("prepare", data=dict.fromkeys(names, host))
-        progress("Сборка сервера и установка зависимостей")
-        setup = SETUP + ("bash scripts/install-shield.sh\n" if shield else "")
-        run("/bin/bash -c " + shlex.quote(setup), data=bundle(), timeout=3600)
+        ensure_runtime(run, state, shield, progress)
         progress("Повторный вход по SSH и закрепление сертификатов")
         with session(*args) as fresh:
             fresh("/usr/sbin/sshd -t")
@@ -221,7 +274,7 @@ def provision(host, user, ssh_port, dns, names, progress=print, *,
         admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
         if start:
             progress("Запуск VPN на VPS и проверка нового входа по SSH")
-            start_checked(run, args)
+            ensure_started(run, args, state)
     progress("Профили установлены. SSH проверен")
 
 
