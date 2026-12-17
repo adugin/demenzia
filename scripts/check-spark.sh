@@ -11,10 +11,7 @@ test -r build/desktop/ui.rcc
 bash scripts/check.sh
 bash scripts/check-native.sh
 /usr/bin/python3 -IB tests/system/application_scope.py
-/usr/bin/python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("tests/desktop/dns_split.py", run_name="__main__")'
-/usr/bin/python3 -IB tests/desktop/preferences.py
-/usr/bin/python3 -IB tests/desktop/desktop_ui.py
-/usr/bin/python3 -IB tests/desktop/qt_startup.py
+bash scripts/check-desktop.sh
 if [[ $# == 1 ]]; then
     image=python@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254
     docker run --rm --pull=never --network none --cgroupns=host --read-only \
