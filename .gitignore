@@ -123,6 +123,15 @@ server.json
 settings.json
 devices.json
 *.dmz-*
+*.pass
+AdGuardHome.yaml
+AdGuardHome.yml
+demenzia-*.lock
+demenzia-options-*.json
+demenzia_*.owner
+demenzia-shield/
+demenzia-upgrade/
+**/.config/demenzia/
 committed.json
 rolled-back.json
 pending.json
