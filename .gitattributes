@@ -1,1 +1,8 @@
 * text=auto eol=lf
+
+# Keep binary resources out of line-ending conversion and text diffs.
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.ttf binary
