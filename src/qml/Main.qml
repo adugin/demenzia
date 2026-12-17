@@ -87,7 +87,11 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+4"; onActivated: win.switchTab(3) }
     Connections {
         target: Nav
-        function onPush(page) { if (!stack.busy && !vpn.live.busy) stack.push("qrc:/ui/" + page + ".qml") }
+        function onPush(page) {
+            if (stack.busy || vpn.live.busy) return
+            if (page === "Extend") stack.push("qrc:/ui/Setup.qml", {extend:true})
+            else stack.push("qrc:/ui/" + page + ".qml")
+        }
         function onPop() { win.back() }
         function onHome() { win.switchTab(0) }
         function onExitRequested() { win.requestExit() }

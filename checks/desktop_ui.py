@@ -250,6 +250,22 @@ class DesktopTests(unittest.TestCase):
         self.api._shield = {}
         self.api.changed.emit()
 
+    def test_extend_preserves_custom_ssh_dns_and_installed_profiles(self):
+        current = dict(node, profiles=["kuz"], user="alice", port=2222, dns="9.9.9.9")
+        self.api.save(preferences.upsert(sample, current))
+        self.api.navigate.emit("Extend")
+        QTest.qWait(220)
+        for key, value in (("Host", node["host"]), ("Port", "2222"), ("User", "alice"), ("Dns", "9.9.9.9")):
+            self.assertEqual(self.item("setup" + key).property("text"), value)
+        self.assertTrue(self.item("setupHost").property("readOnly"))
+        self.assertFalse(self.item("setup-kuz").isEnabled())
+        self.assertFalse(self.item("installButton").isEnabled())
+        self.click("setup-magma")
+        self.assertTrue(self.item("installButton").isEnabled())
+        self.assertFalse(self.item("setupPage").property("filter"))
+        self.window.back()
+        QTest.qWait(250)
+
     def test_form_is_read_only_in_preview(self):
         with patch("desktop.client.provision") as provision, patch("desktop.client.admin") as admin:
             self.click("addServer")

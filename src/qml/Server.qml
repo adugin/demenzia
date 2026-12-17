@@ -87,7 +87,7 @@ ScreenPage {
             UiButton { text: "Подтвердить"; enabled: root.available; Layout.fillWidth: true; onClicked: { auth.execute({action:root.operation}, root.target ? [root.target] : []); root.confirmText = "" } }
         }
     }
-    UiButton { text: "Добавить протоколы"; visible: root.owner && vpn.info.protocols.length < 4; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Setup") }
+    UiButton { objectName: "addProtocols"; text: "Добавить протоколы"; visible: root.owner && vpn.info.protocols.length < 4; enabled: root.available; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Extend") }
     UiButton { text: "Новый гостевой доступ"; visible: !root.owner; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Pair") }
     UiButton { text: "Установить DNS-фильтр"; visible: !!root.services.shield && !root.services.shield.registered; enabled: root.available; Layout.fillWidth: true; onClicked: auth.execute({action:"install-shield"}) }
     UiButton {
