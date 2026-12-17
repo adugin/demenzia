@@ -452,6 +452,23 @@ class Gateway(unittest.TestCase):
 
 
 class Status(unittest.TestCase):
+    @patch("network.run")
+    def test_manual_egress_probe_is_fixed_bounded_and_strict(self, run):
+        run.return_value.stdout = "8.8.8.8\n200"
+        self.assertEqual(client.check_egress(), "8.8.8.8")
+        cmd = run.call_args.args
+        self.assertEqual(cmd[:2], ("/usr/bin/curl", "--disable"))
+        self.assertEqual(cmd[-1], "https://api.ipify.org")
+        for flag in ("--noproxy", "--ipv4", "--max-filesize", "--max-time"):
+            self.assertIn(flag, cmd)
+        self.assertNotIn("--location", cmd)
+        self.assertNotIn("--insecure", cmd)
+        for value in ("8.8.8.8\n302", "localhost\n200", "127.0.0.1\n200", "1.1.1.1\n8.8.8.8\n200",
+                      "::1\n200", "<html>\n200", (" " * 70) + "8.8.8.8\n200"):
+            run.return_value.stdout = value
+            with self.assertRaises(ValueError):
+                client.check_egress()
+
     def test_guard_can_outlive_service(self):
         states = ["inactive"] * len(profiles.PROFILES)
         self.assertIn("Отключить", client.session_status(states, True))

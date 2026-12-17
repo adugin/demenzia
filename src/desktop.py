@@ -132,6 +132,7 @@ class Desktop(QObject):
         self._packet = self._transfer = {}
         self._secret = None
         self._diagnostic = ""
+        self._egress = {}
         self._events = []
         self._status.connect(self._accept_status)
         self._result.connect(self._finish)
@@ -162,7 +163,7 @@ class Desktop(QObject):
                     geoVersion=self._catalog["version"], shield=self._shield,
                     domain=self._domain, serverStatus=self._server, access=self._access, transfer=self._transfer,
                     programs=self._programs, favorites=self._favorites, sockets=self._sockets,
-                    session=self._secret is not None, diagnostic=self._diagnostic,
+                    session=self._secret is not None, diagnostic=self._diagnostic, egress=self._egress,
                     capabilities=dict(tray=self.tray, startup=True, linux=True, manage=bool(node and not node.get("guest")),
                                       guest=True, apps=True, proxy=False))
 
@@ -230,6 +231,7 @@ class Desktop(QObject):
                 self._sockets = -1
                 self.changed.emit()
             if self._snapshot["state"] != snapshot["state"]:
+                self.clearEgress()
                 self._events = (self._events + [time.strftime("%H:%M:%S") + "  " + snapshot["state"]])[-30:]
             self._snapshot = snapshot
             self.liveChanged.emit()
@@ -292,6 +294,7 @@ class Desktop(QObject):
             self._shield = self._server = self._domain = self._access = {}
             self._packet = self._transfer = {}
             self.clearSession()
+        self._egress = {}
         self.data = data
         self.changed.emit()
 
@@ -431,8 +434,26 @@ class Desktop(QObject):
         elif action == "diagnose":
             self.submit(action, "Проверка служб", self.diagnose,
                         lambda text: setattr(self, "_diagnostic", text))
+        elif action == "egress":
+            self.clearEgress()
+            if self.live["state"] not in ("off", "on"):
+                raise ValueError("Дождитесь готовности сети")
+            state = self.live["state"]
+            profile = self.live["protocol"]
+            def checked(address):
+                if (state, profile) != (self.live["state"], self.live["protocol"]):
+                    raise ValueError("Состояние изменилось. Повторите проверку")
+                self._egress = dict(address=address, time=time.strftime("%H:%M:%S"),
+                                    matches=address == node.get("host"), connected=state == "on")
+            self.submit(action, "Проверяю выход через api.ipify.org", client.check_egress, checked)
         else:
             raise ValueError("Действие недоступно")
+
+    @Slot()
+    def clearEgress(self):
+        if self._egress:
+            self._egress = {}
+            self.changed.emit()
 
     @Slot()
     def clearTransfer(self):
