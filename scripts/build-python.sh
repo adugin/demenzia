@@ -10,12 +10,20 @@ mkdir -p build/desktop "$cache"
 stage=$(mktemp -d build/desktop/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 args=(--require-hashes --only-binary=:all: --no-deps -r "scripts/$1.lock")
-if ! python3 -Im pip --disable-pip-version-check install --no-compile --no-index \
+pip_cmd=(env -i PATH=/usr/bin:/bin HOME="$HOME" PIP_CONFIG_FILE=/dev/null
+         /usr/bin/python3 -Im pip --isolated --disable-pip-version-check --no-cache-dir)
+if ! "${pip_cmd[@]}" install --no-compile --no-index \
     --find-links "$cache" --target "$stage" "${args[@]}"; then
-    python3 -Im pip --disable-pip-version-check download -d "$cache" "${args[@]}"
-    python3 -Im pip --disable-pip-version-check install --no-compile --no-index \
+    "${pip_cmd[@]}" download --index-url https://pypi.org/simple -d "$cache" "${args[@]}"
+    "${pip_cmd[@]}" install --no-compile --no-index \
         --find-links "$cache" --target "$stage" "${args[@]}"
 fi
+if find "$stage" \( -name '*.pth' -o -name 'sitecustomize.py' -o -name 'usercustomize.py' \) -print -quit | grep -q .; then
+    echo 'Unexpected Python startup hook in package' >&2
+    exit 1
+fi
+chmod -R go-w "$stage"
+chmod 755 "$stage"
 if [[ -e $target ]]; then
     old=$(mktemp -d build/desktop/old.XXXXXXXX)
     mv -- "$target" "$old/"

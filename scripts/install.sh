@@ -42,10 +42,14 @@ if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
     install -m644 src/{client,gui,password_ssh,gateway_probe}.py "$prefix/"
+    install -m644 src/preferences.py "$prefix/"
+    install -d -m755 "$prefix/contracts"
+    install -m644 contracts/settings-v1.schema.json "$prefix/contracts/"
     install -m644 src/{policy,dnsworker,splitdns}.py "$prefix/"
     install -m644 build/desktop/geosite.json.gz "$prefix/"
     install -d -m755 "$prefix/router"
     cp -a --no-preserve=ownership build/desktop/router/. "$prefix/router/"
+    chmod -R go-w "$prefix/router"
     chmod 755 "$prefix/router"
     if [[ -n ${2:-} ]]; then
         printf '%s\n' "$2" > "$prefix/lan.conf"
