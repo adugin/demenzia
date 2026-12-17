@@ -16,12 +16,13 @@ ApplicationWindow {
     readonly property var pages: ["Home", "Routes", "Shield", "Settings"]
     readonly property bool compact: height < 700
     function switchTab(index) {
-        if (stack.busy) return
+        if (stack.busy || vpn.live.busy) return
         tabIndex = index
         stack.clear(StackView.Immediate)
         stack.push("qrc:/ui/" + pages[index] + ".qml", {}, StackView.Immediate)
     }
     function back() {
+        if (vpn.live.busy) return
         if (sheet.opened) sheet.close()
         else if (stack.depth > 1) stack.pop()
         else if (tabIndex !== 0) switchTab(0)
@@ -33,7 +34,8 @@ ApplicationWindow {
         toastTimer.restart()
     }
     onClosing: function(close) {
-        if (vpn.hideOnClose()) { close.accepted = false; win.hide() }
+        if (vpn.live.busy) { close.accepted = false; win.present("Дождитесь завершения операции", false) }
+        else if (vpn.hideOnClose()) { close.accepted = false; win.hide() }
     }
     Component.onCompleted: {
         Theme.light = Qt.binding(function(){ return vpn.info.prefs.light })
@@ -47,7 +49,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+4"; onActivated: win.switchTab(3) }
     Connections {
         target: Nav
-        function onPush(page) { if (!stack.busy) stack.push("qrc:/ui/" + page + ".qml") }
+        function onPush(page) { if (!stack.busy && !vpn.live.busy) stack.push("qrc:/ui/" + page + ".qml") }
         function onPop() { win.back() }
         function onHome() { win.switchTab(0) }
         function onTab(index) { win.switchTab(index) }
@@ -138,6 +140,18 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+    }
+    Rectangle {
+        anchors.fill: parent; visible: vpn.live.busy && !vpn.live.pending
+        color: "#90000000"; z: 10
+        MouseArea { anchors.fill: parent }
+        Card {
+            width: Math.min(parent.width - 44, 382); pad: 21; gap: 15
+            anchors.centerIn: parent
+            Txt { text: vpn.live.note; size: 17; weight: Font.DemiBold; Layout.fillWidth: true }
+            ProgressBar { Layout.fillWidth: true; indeterminate: true; visible: parent.visible }
+            Txt { text: "Дождитесь завершения. Может потребоваться системное подтверждение."; size: 13; color: Theme.muted; Layout.fillWidth: true }
         }
     }
     Drawer {

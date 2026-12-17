@@ -280,6 +280,7 @@ def provision(host, user, ssh_port, dns, names, progress=print, *,
 
 def main():
     parser = argparse.ArgumentParser(prog="demenzia")
+    parser.add_argument("--autostart", action="store_true", help="Запуск при входе в рабочий стол")
     actions = parser.add_subparsers(dest="action")
     install = actions.add_parser("install")
     install.add_argument("host", type=public_ip)
@@ -312,7 +313,7 @@ def main():
         admin("disconnect")
     else:
         from gui import show
-        show()
+        show(autostart=args.autostart)
 
 
 if __name__ == "__main__":

@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 case $1 in
     client) [[ $(uname -m) == aarch64 ]]
             [[ -f build/desktop/geosite.json.gz && -d build/desktop/router/re2 ]]
+            [[ -s build/desktop/ui.rcc && -x build/desktop/qtlib/PySide6/Qt/libexec/rcc ]]
             if [[ -n ${2:-} ]]; then
                 /usr/bin/python3 -IB -c 'import sys; sys.path.insert(0, "src"); import network; network.direct_lan(sys.argv[1])' "$2"
             fi
-            /usr/bin/python3 -I -c "import tkinter, paramiko" || {
-                echo 'Install python3-tk and python3-paramiko for the desktop client' >&2
+            /usr/bin/python3 -I -c "import paramiko, jsonschema, cryptography, PIL" || {
+                echo 'Install python3-paramiko python3-jsonschema python3-cryptography python3-pil' >&2
                 exit 1
             }
             for cmd in ssh pkexec nft resolvectl ip; do command -v "$cmd" >/dev/null; done ;;
@@ -41,16 +42,35 @@ install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
-    install -m644 src/{client,gui,password_ssh,gateway_probe}.py "$prefix/"
+    install -m644 src/{client,gui,desktop,password_ssh,gateway_probe}.py "$prefix/"
     install -m644 src/preferences.py "$prefix/"
     install -d -m755 "$prefix/contracts"
     install -m644 contracts/settings-v1.schema.json "$prefix/contracts/"
     install -m644 src/{policy,dnsworker,splitdns}.py "$prefix/"
     install -m644 build/desktop/geosite.json.gz "$prefix/"
-    install -d -m755 "$prefix/router"
-    cp -a --no-preserve=ownership build/desktop/router/. "$prefix/router/"
-    chmod -R go-w "$prefix/router"
-    chmod 755 "$prefix/router"
+    for package in router qtlib; do
+        dest="$prefix/$package"
+        [[ ! -L $dest ]]
+        next=$(mktemp -d "$prefix/.$package.XXXXXXXX")
+        cp -a --no-preserve=ownership "build/desktop/$package/." "$next/"
+        chmod -R go-w "$next"
+        chmod 755 "$next"
+        if [[ -d $dest ]]; then
+            previous=$(mktemp -d "$prefix/.previous.XXXXXXXX")
+            mv "$dest" "$previous/"
+            if ! mv "$next" "$dest"; then
+                mv "$previous/$package" "$dest"
+                exit 1
+            fi
+            rm -rf -- "$previous"
+        else
+            mv "$next" "$dest"
+        fi
+    done
+    install -m644 build/desktop/ui.rcc "$prefix/ui.rcc.new"
+    mv -T "$prefix/ui.rcc.new" "$prefix/ui.rcc"
+    install -m644 build/assets/{OFL,Lucide-LICENSE,GeoSite-LICENSE}.txt "$prefix/"
+    install -Dm644 src/qml/mark.svg /usr/share/icons/hicolor/scalable/apps/demenzia.svg
     if [[ -n ${2:-} ]]; then
         printf '%s\n' "$2" > "$prefix/lan.conf"
         chmod 644 "$prefix/lan.conf"

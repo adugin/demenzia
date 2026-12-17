@@ -33,7 +33,7 @@ Item {
                     id: area
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: page.width - 44
-                    height: Math.min(298, parent.parent.height - (page.compact ? 64 : 82))
+                    height: Math.min(298, parent.parent.height - (page.compact ? 92 : 82))
                     PowerDial {
                         objectName: "powerDial"
                         anchors.centerIn: parent
@@ -87,7 +87,7 @@ Item {
         Card {
             visible: page.hasNode
             RowItem {
-                objectName: "serverSelector"; text: page.node.name || ""; hint: "Сервер"
+                objectName: "serverSelector"; text: page.node.name || ""; hint: page.dataModel.prefs.hideIp ? "Собственный VPS" : (page.node.host || "")
                 tile: true; glyph: "server"; iconColor: Theme.accent; trailing: "chevron-down"
                 enabled: !page.stateModel.busy
                 onClicked: Nav.sheet("servers")

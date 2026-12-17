@@ -1,0 +1,80 @@
+import QtQuick
+import QtQuick.Layouts
+
+ScreenPage {
+    id: root
+    property var node: vpn.info.node
+    property var services: vpn.info.serverStatus.services || ({})
+    property bool edit: false
+    property bool reveal: false
+    readonly property bool available: !vpn.live.locked && !vpn.live.busy
+    title: "Сервер"
+    Card {
+        RowItem {
+            text: root.node.name || ""; hint: root.reveal || !vpn.info.prefs.hideIp ? (root.node.host || "") : "Адрес скрыт"
+            glyph: "server"; iconColor: Theme.accent; tile: true
+            trailing: root.reveal ? "eye-off" : "eye"
+            onClicked: root.reveal = !root.reveal
+        }
+        Divider { inset: 70 }
+        RowItem { text: "Изменить параметры"; glyph: "pencil"; trailing: root.edit ? "x" : "chevron-down"; onClicked: root.edit = !root.edit }
+    }
+    ColumnLayout {
+        visible: root.edit; Layout.fillWidth: true; spacing: 9
+        Section { text: "Название, пользователь, порт SSH и DNS" }
+        Field { id: label; text: root.node.name || ""; placeholderText: "Название"; maximumLength: 64 }
+        RowLayout {
+            Layout.fillWidth: true
+            Field { id: login; text: root.node.user || ""; placeholderText: "Логин SSH"; maximumLength: 31 }
+            Field { id: port; text: root.node.port || "22"; placeholderText: "Порт"; Layout.maximumWidth: 94; validator: IntValidator {bottom: 1; top: 65535} }
+        }
+        Field { id: dns; text: root.node.dns || ""; placeholderText: "DNS в туннеле" }
+        Txt { Layout.fillWidth: true; color: Theme.muted; size: 13; text: "Если на VPS работает AdGuard Home, запросы DNS направляются в него. Для смены адреса VPS добавьте новый сервер." }
+        UiButton { text: "Сохранить"; Layout.fillWidth: true; enabled: root.available; onClicked: vpn.run("edit",{name:label.text,user:login.text,port:port.text,dns:dns.text}) }
+    }
+    Section { text: "Управление через SSH" }
+    Auth { id: auth }
+    UiButton { text: "Проверить сервер"; enabled: root.available; glyph: "refresh-cw"; Layout.fillWidth: true; onClicked: auth.execute({action:"status"}) }
+    Txt {
+        visible: !!vpn.info.serverStatus.os; color: Theme.good; Layout.fillWidth: true; size: 14
+        text: "Ubuntu " + (vpn.info.serverStatus.version || "") + "  ·  SSH доступен"
+    }
+    Card {
+        Repeater {
+            model: vpn.info.protocols
+            RowItem {
+                required property var modelData
+                property var service: root.services[modelData.id]
+                glyph: "key-round"; text: modelData.title; iconColor: service && service.active ? Theme.good : Theme.muted
+                hint: "TCP " + modelData.port + (service ? service.active ? "  ·  Запущен" : "  ·  Остановлен" : "")
+                trailing: service && service.active ? "unplug" : "power"
+                enabled: root.available
+                onClicked: {
+                    root.target = modelData.id
+                    root.operation = service && service.active ? "stop" : "start"
+                    root.confirmText = (root.operation === "stop" ? "Остановить " : "Запустить ") + modelData.title + " на VPS?"
+                }
+            }
+        }
+    }
+    property string target
+    property string operation
+    property string confirmText
+    Card {
+        visible: !!root.confirmText; pad: 16; gap: 10
+        Txt { text: root.confirmText; weight: Font.Medium; Layout.fillWidth: true }
+        Txt { text: "Остановка прервёт подключение этого профиля."; visible: root.operation === "stop"; color: Theme.muted; size: 13; Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true
+            UiButton { text: "Отмена"; kind: "secondary"; Layout.fillWidth: true; onClicked: root.confirmText = "" }
+            UiButton { text: "Подтвердить"; enabled: root.available; Layout.fillWidth: true; onClicked: { auth.execute({action:root.operation}, [root.target]); root.confirmText = "" } }
+        }
+    }
+    UiButton { text: "Добавить протоколы"; visible: vpn.info.protocols.length < 4; glyph: "plus"; kind: "secondary"; Layout.fillWidth: true; onClicked: Nav.push("Setup") }
+    UiButton { text: "Установить DNS-фильтр"; visible: !!root.services.shield && !root.services.shield.registered; enabled: root.available; Layout.fillWidth: true; onClicked: auth.execute({action:"install-shield"}) }
+    UiButton {
+        text: "Убрать с устройства"; glyph: "trash-2"; kind: "danger"; Layout.fillWidth: true
+        enabled: root.available
+        onClicked: Nav.ask("Убрать сервер?", "Из списка исчезнет эта запись. Службы VPS и закреплённые ключи останутся на месте.", "forget",{})
+    }
+}
