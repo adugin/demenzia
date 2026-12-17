@@ -24,7 +24,7 @@ ColumnLayout {
     }
     Txt {
         visible: !root.digest; Layout.fillWidth: true; size: 13; color: Theme.muted
-        text: "Файл .dmz, изображение с QR-кодом или код из буфера обмена."
+        text: "Файл .dmz-access, изображение с QR-кодом или код из буфера обмена."
     }
     Card {
         visible: !!root.digest; pad: 16; gap: 9
@@ -68,7 +68,7 @@ ColumnLayout {
     }
     RowLayout {
         visible: root.outgoing; Layout.fillWidth: true; spacing: 10
-        UiButton { text: "Файл .dmz"; kind: "secondary"; glyph: "file-down"; Layout.fillWidth: true; onClicked: save.open() }
+        UiButton { text: "Файл доступа"; kind: "secondary"; glyph: "file-down"; Layout.fillWidth: true; onClicked: save.open() }
         UiButton { text: "QR в PNG"; kind: "secondary"; glyph: "qr-code"; Layout.fillWidth: true; onClicked: png.open() }
     }
     Txt {
@@ -78,12 +78,12 @@ ColumnLayout {
     }
     FileDialog {
         id: open; title: "Код доступа"; fileMode: FileDialog.OpenFile
-        nameFilters: ["DemenziaVPN (*.dmz *.png *.jpg *.jpeg)", "Все файлы (*)"]
+        nameFilters: ["DemenziaVPN (*.dmz-access *.png *.jpg *.jpeg)", "Все файлы (*)"]
         onAccepted: vpn.run("importAccess",{kind:root.expected, url:selectedFile.toString()})
     }
     FileDialog {
-        id: save; title: "Сохранить код"; fileMode: FileDialog.SaveFile; defaultSuffix: "dmz"
-        nameFilters: ["DemenziaVPN (*.dmz)"]
+        id: save; title: "Сохранить код"; fileMode: FileDialog.SaveFile; defaultSuffix: "dmz-access"
+        nameFilters: ["DemenziaVPN (*.dmz-access)"]
         onAccepted: vpn.run("exportAccess",{url:selectedFile.toString()})
     }
     FileDialog {
