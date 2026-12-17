@@ -52,9 +52,10 @@ def test_repository_requires_an_executable_hook_in_the_index():
     assert b"Keep the hook executable" in run(*CHECK, success=False)
 
 
-def test_hook_rejects_a_forced_private_path():
-    Path(".env").write_text("unimportant\n")
-    run(GIT, "add", "-f", "--", ".env")
+@pytest.mark.parametrize("name", [".env", "shield.pass", "AdGuardHome.yaml"])
+def test_hook_rejects_a_forced_private_path(name):
+    Path(name).write_text("unimportant\n")
+    run(GIT, "add", "-f", "--", name)
     assert b"Tracked files match" in run(GIT, "hook", "run", "pre-commit", success=False)
 
 
