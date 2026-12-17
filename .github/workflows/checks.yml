@@ -36,3 +36,9 @@ jobs:
       - run: bash scripts/compile.sh
       - run: bash scripts/check-relay.sh
       - run: python3 -IB checks/certificates.py
+      - name: Build Qt resources and run offscreen client tests
+        if: matrix.runner == 'ubuntu-24.04-arm'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y python3-pip python3-paramiko python3-jsonschema python3-cryptography python3-pil python3-yaml libegl1 libgl1 libxkbcommon0 libfontconfig1
+          bash scripts/build-desktop.sh
