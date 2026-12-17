@@ -12,6 +12,7 @@
 | Блокировка | [AdGuard Home v1.0.2](https://github.com/AdguardTeam/AdGuardHome/releases/tag/v1.0.2) использует [официальный движок](https://github.com/AdguardTeam/urlfilter). Списки и планировщик обновлений обслуживает сам сервис. [Adblock Plus Core](https://github.com/adblockplus/adblockpluscore) работает на уровне браузера и требует другого окружения. |
 | Маршрутизация | [Podkop](https://github.com/itdoginfo/podkop) предназначен для OpenWrt. [Zapret](https://github.com/bol-van/zapret) включает собственные сетевые программы. Встроенной библиотеки для управления нашим TUN через Python у них не обнаружено. Используются форматы списков и подход к разделению, без сторонних скриптов и модификации пакетов. |
 | QR | [python-qrcode](https://github.com/lincolnloop/python-qrcode) и [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp/tree/master/wrappers/python). Формат приложения и размер изображения проверяются отдельно. |
+| Значки и шрифт | [lucide-static 1.93.0](https://lucide.dev/guide/static) из официального npm с проверенными SHA-512 и SHA-256. Извлекаются только перечисленные SVG и лицензия ISC с уведомлением MIT для Feather. Скрипты npm не запускаются. [Onest](https://github.com/google/fonts/tree/main/ofl/onest) поставляется с OFL. |
 | Транспорт | Официальные архивы [OpenSSL](https://github.com/openssl/openssl/releases/tag/openssl-3.5.10) и [gost-engine](https://github.com/gost-engine/engine/releases/tag/v3.0.5) с SHA-256 в скрипте сборки. |
 
 ## Проверено и ограничения
