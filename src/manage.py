@@ -144,9 +144,15 @@ def accept_grant(packet):
 
 def connect_options(data):
     import policy
-    if not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host"}:
+    if (not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host", "apps"}
+            or type(data.get("apps", False)) is not bool):
         raise ValueError("Неверные параметры подключения")
     config = {"policy": policy.validate(data.get("policy", policy.DEFAULT))}
+    if data.get("apps"):
+        # pkexec supplies this UID. The request may only opt in for the caller.
+        uid = int(os.environ.get("PKEXEC_UID", "0"))
+        net.app_group(uid)
+        config["app_uid"] = uid
     for key in ("dns", "host"):
         if key in data:
             config[key] = public_ip(data[key])

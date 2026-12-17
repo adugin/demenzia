@@ -41,6 +41,8 @@ def client(name):
         raise ValueError("Сервер не соответствует выбранному профилю")
     selection = policy.validate(config.get("policy", policy.DEFAULT))
     networks, domains = policy.split(selection)
+    app_uid = config.get("app_uid")
+    group_inode = net.app_inode(app_uid) if app_uid is not None else None
     with contextlib.ExitStack() as stack:
         lock = stack.enter_context(open("/run/demenzia-client.lock", "a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -51,8 +53,9 @@ def client(name):
             raise RuntimeError("Интерфейс уже занят")
         # Install the fail-closed policy before activating a new interface.
         guard = net.Firewall(net.GUARD)
-        wan = net.uplink() if networks or domains else ""
-        guard.install(net.guard_rules(host, profile.port, dns, lan, policy=selection, wan=wan))
+        wan = net.uplink() if networks or domains or group_inode else ""
+        guard.install(net.guard_rules(host, profile.port, dns, lan, policy=selection, wan=wan,
+                                      app_uid=app_uid))
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
         sock = stack.enter_context(socket.socket())
@@ -74,12 +77,18 @@ def client(name):
             net.verify_route(host, dns, lan, resolver=resolver)
             if wan and net.uplink() != wan:
                 raise RuntimeError("Изменился основной интерфейс")
+            if app_uid is not None and net.app_inode(app_uid) != group_inode:
+                raise RuntimeError("Изменилась группа приложений")
 
         verify()
         guard.verify()
         worker.grant(tun)
         if worker.channel.recv(2) != b"A":
             raise RuntimeError("Интерфейс не принят транспортом")
+        if app_uid is not None:
+            marker = net.app_marker(app_uid, os.environ["INVOCATION_ID"])
+            marker.write_text(str(group_inode), encoding="ascii")
+            stack.callback(marker.unlink, missing_ok=True)
         ready()
         if channel:
             splitdns.supervise(worker, channel, guard, verify)
