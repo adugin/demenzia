@@ -15,10 +15,11 @@ from profiles import BASE, PROFILES, SAFE_PATH, public_ip
 IFACE = "dmzvpn0"
 TABLE = 45671
 MARK = 0xD3E1
+BYPASS = MARK | 0x10000
 GUARD = "demenzia_lock"
 SHIELD_IP = "10.247.0.53"
 SHIELD_PORT = 5453
-RULE = ["not", "priority", "1", "fwmark", str(MARK), "lookup", str(TABLE),
+RULE = ["not", "priority", "1", "fwmark", f"{MARK}/0xfffeffff", "lookup", str(TABLE),
         "protocol", "189"]
 
 
@@ -47,6 +48,7 @@ class Firewall:
         self.table = table
         self.marker = directory / (table + ".owner")
         self.snapshot = None
+        self.targets = {}
 
     def read(self):
         result = run("nft", "-j", "-n", "list", "table", "inet", self.table, check=False)
@@ -56,7 +58,32 @@ class Firewall:
                    t["table"]["name"] == self.table for t in tables):
                 raise RuntimeError("Ошибка чтения таблицы nftables")
             return None
-        return [row for row in json.loads(result.stdout)["nftables"] if "metainfo" not in row]
+        rows = [row for row in json.loads(result.stdout)["nftables"] if "metainfo" not in row]
+        for row in rows:
+            mapping = row.get("map", {})
+            if self.table == GUARD and mapping.get("name") == "targets":
+                # Only our exact approved entries may vary across verifications.
+                entries = mapping.get("elem", [])
+                if len(entries) == len(self.targets) and dict(entries) == self.targets:
+                    mapping.pop("elem", None)
+                else:
+                    mapping["unexpected"] = True
+        return rows
+
+    def add_targets(self, pairs):
+        from policy import POOL
+        if self.table != GUARD or not self.snapshot or not 1 <= len(pairs) <= 64:
+            raise ValueError("Неверное обновление адресов")
+        additions = {}
+        for alias, target in pairs:
+            ip = ipaddress.IPv4Address(alias)
+            if (ip not in POOL or ip in (POOL.network_address, POOL.broadcast_address)
+                    or str(ip) in self.targets or str(ip) in additions):
+                raise ValueError("Недопустимый адрес маршрутизации")
+            additions[str(ip)] = public_ip(target)
+        matches = ", ".join(f"{a} : {b}" for a, b in additions.items())
+        run("nft", "-f", "-", data=f"add element inet {GUARD} targets {{ {matches} }}\n")
+        self.targets.update(additions)
 
     def owned(self, rows):
         if not self.marker.is_file():
@@ -121,19 +148,64 @@ def direct_lan(cidr):
     return str(subnet), dev
 
 
-def guard_rules(host, port, dns, lan=None):
+def split_rules(policy, wan, lan):
+    from policy import split, validate, POOL
+    policy = validate(policy)
+    networks, domains = split(policy)
+    if not networks and not domains:
+        return "", ""
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in (IFACE, "lo"):
+        raise ValueError("Недопустимый интерфейс для исключений")
+    members = [str(n) for n in networks]
+    if domains:
+        members.append(str(POOL))
+    prefix = f"add rule inet {GUARD}"
+    rules = [
+        f"add set inet {GUARD} selected {{ type ipv4_addr; flags interval; auto-merge; }}",
+        f"add element inet {GUARD} selected {{ {', '.join(members)} }}",
+        f"add chain inet {GUARD} select_path {{ type route hook output priority mangle; policy accept; }}",
+        f'{prefix} select_path oifname != "{IFACE}" return',
+        f"{prefix} select_path meta l4proto {{ tcp, udp }} th dport {{ 53, 853 }} return",
+    ]
+    if lan:
+        rules.append(f"{prefix} select_path ip daddr {lan[0]} return")
+    invert = "!= " if policy["mode"] == "include" else ""
+    rules.append(f"{prefix} select_path ip daddr {invert}@selected meta mark set {BYPASS}")
+    if domains:
+        rules.extend([
+            f"add map inet {GUARD} targets {{ type ipv4_addr : ipv4_addr; }}",
+            f"add chain inet {GUARD} restore_ip {{ type nat hook output priority dstnat; policy accept; }}",
+            f"{prefix} restore_ip ip daddr {POOL} dnat ip to ip daddr map @targets",
+        ])
+    # Source selection preceded the mark change. Re-select the address of the
+    # physical interface so a direct TCP/UDP connection never sends the TUN IP.
+    rules.extend([
+        # OUTPUT's hook state can still report the original TUN after a
+        # re-route. Check the final egress interface at POSTROUTING.
+        f"add chain inet {GUARD} check_direct {{ type filter hook postrouting priority filter; policy accept; }}",
+        f'{prefix} check_direct meta mark {BYPASS} oifname != "{wan}" drop',
+        f"add chain inet {GUARD} direct_src {{ type nat hook postrouting priority srcnat; policy accept; }}",
+        f'{prefix} direct_src oifname "{wan}" meta mark {BYPASS} masquerade',
+    ])
+    allow = (f"{prefix} output ip daddr {POOL} drop\n"
+             f"{prefix} output meta mark {BYPASS} accept\n")
+    return "\n".join(rules) + "\n", allow
+
+
+def guard_rules(host, port, dns, lan=None, *, policy=None, wan=""):
+    extra, allow = split_rules(policy, wan, lan) if policy else ("", "")
     bypass = ""
     if lan:
         subnet, dev = lan
         bypass = f'add rule inet {GUARD} output oifname "{dev}" ip daddr {subnet} accept\n'
     return f"""create table inet {GUARD}
-add chain inet {GUARD} output {{ type filter hook output priority 100; policy drop; }}
+{extra}add chain inet {GUARD} output {{ type filter hook output priority 100; policy drop; }}
 add rule inet {GUARD} output oifname "lo" accept
 add rule inet {GUARD} output meta nfproto ipv6 drop
 add rule inet {GUARD} output meta mark {MARK} ip daddr {public_ip(host)} tcp dport {int(port)} accept
 add rule inet {GUARD} output oifname "{IFACE}" ip daddr {public_ip(dns)} meta l4proto {{ tcp, udp }} th dport 53 accept
 add rule inet {GUARD} output meta l4proto {{ tcp, udp }} th dport {{ 53, 853 }} drop
-{bypass}add rule inet {GUARD} output oifname "{IFACE}" accept
+{bypass}{allow}add rule inet {GUARD} output oifname "{IFACE}" accept
 add chain inet {GUARD} forward {{ type filter hook forward priority 100; policy drop; }}
 """
 
@@ -149,13 +221,13 @@ def preflight():
         raise ValueError("Таблица маршрутизации занята")
 
 
-def route(dns, lan=None):
+def route(dns, lan=None, *, resolver=None):
     # Install the exception before selecting this table, including for existing SSH flows.
     if lan:
         run("ip", "-4", "route", "add", "throw", lan[0], "table", str(TABLE), "proto", "189")
     run("ip", "-4", "route", "add", "default", "dev", IFACE, "table", str(TABLE))
     run("ip", "-4", "rule", "add", *RULE)
-    run("resolvectl", "dns", IFACE, public_ip(dns))
+    run("resolvectl", "dns", IFACE, resolver or public_ip(dns))
     run("resolvectl", "domain", IFACE, "~.")
     run("resolvectl", "default-route", IFACE, "yes")
     run("resolvectl", "flush-caches")
@@ -175,14 +247,14 @@ def route_device(host, marked=False):
     return routes[0]["dev"]
 
 
-def verify_route(host, dns, lan=None):
+def verify_route(host, dns, lan=None, *, resolver=None):
     resolver_ready()
     if lan:
         routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", str(TABLE),
                                 "type", "throw", "exact", lan[0]).stdout)
         if len(routes) != 1 or direct_lan(lan[0]) != lan:
             raise RuntimeError("Изменилось исключение для локальной сети")
-    for option, expected in (("dns", dns), ("domain", "~."), ("default-route", "yes")):
+    for option, expected in (("dns", resolver or dns), ("domain", "~."), ("default-route", "yes")):
         status = run("resolvectl", option, IFACE).stdout
         if status.partition(":")[2].split() != [expected]:
             raise RuntimeError("Параметры DNS не подтверждены")

@@ -27,10 +27,16 @@ def ready():
 
 
 def client(name):
+    import policy
+    import splitdns
     path = ETC / "client" / name
     profile = PROFILES[name]
     conf = json.loads((path / "endpoint.json").read_text())
-    host, dns = public_ip(conf["host"]), public_ip(conf["dns"])
+    options = Path(f"/run/demenzia-options-{name}.json")
+    config = json.loads(options.read_bytes()) if options.exists() else {}
+    host, dns = public_ip(conf["host"]), public_ip(config.get("dns", conf["dns"]))
+    selection = policy.validate(config.get("policy", policy.DEFAULT))
+    networks, domains = policy.split(selection)
     with contextlib.ExitStack() as stack:
         lock = stack.enter_context(open("/run/demenzia-client.lock", "a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -41,7 +47,8 @@ def client(name):
             raise RuntimeError("Интерфейс уже занят")
         # Install the fail-closed policy before activating a new interface.
         guard = net.Firewall(net.GUARD)
-        guard.install(net.guard_rules(host, profile.port, dns, lan))
+        wan = net.uplink() if networks or domains else ""
+        guard.install(net.guard_rules(host, profile.port, dns, lan, policy=selection, wan=wan))
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
         sock = stack.enter_context(socket.socket())
@@ -54,19 +61,30 @@ def client(name):
         if not worker.authenticated():
             raise RuntimeError("Ошибка взаимной аутентификации")
         stack.callback(net.run, "resolvectl", "revert", net.IFACE, check=False)
-        net.route(dns, lan)
-        net.verify_route(host, dns, lan)
+        channel = resolver = None
+        if domains:
+            channel, resolver = stack.enter_context(splitdns.start(profile.client, dns, domains))
+        net.route(dns, lan, resolver=resolver)
+
+        def verify():
+            net.verify_route(host, dns, lan, resolver=resolver)
+            if wan and net.uplink() != wan:
+                raise RuntimeError("Изменился основной интерфейс")
+
+        verify()
         guard.verify()
         worker.grant(tun)
         if worker.channel.recv(2) != b"A":
             raise RuntimeError("Интерфейс не принят транспортом")
         ready()
+        if channel:
+            splitdns.supervise(worker, channel, guard, verify)
         while worker.process.poll() is None:
             try:
                 worker.process.wait(timeout=5)
             except TimeoutExpired:
                 guard.verify()
-                net.verify_route(host, dns, lan)
+                verify()
         raise RuntimeError("Канал закрыт. Для снятия блокировки нажмите «Отключить»")
 
 

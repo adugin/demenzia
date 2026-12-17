@@ -9,3 +9,4 @@ install -m644 units/*.service "$tmp/"
 systemd-analyze verify "$tmp"/*.service
 python3 -I -B checks/static.py
 python3 -IB checks/offline.py
+python3 -IB checks/routing.py

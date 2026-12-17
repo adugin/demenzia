@@ -23,13 +23,13 @@ def log(*args):
     print(*args, flush=True)
 
 
-def command(*args, timeout=12, check=True, desktop=False):
+def command(*args, timeout=12, check=True, desktop=False, data=None):
     kwargs = {}
     if desktop:
         uid = int(os.environ["PKEXEC_UID"])
         import pwd
         kwargs = dict(user=uid, group=pwd.getpwuid(uid).pw_gid, extra_groups=[])
-    result = subprocess.run(args, check=check, capture_output=True, timeout=timeout,
+    result = subprocess.run(args, input=data, check=check, capture_output=True, timeout=timeout,
                             env={"PATH": SAFE_PATH, "LC_ALL": "C"}, text=True, **kwargs)
     return result.stdout.strip()
 
@@ -88,17 +88,24 @@ def check_filter(dns):
     log("SHIELD", "DNS over UDP/TCP blocked ads, allowed YouTube and example.org")
 
 
-def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False):
+def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, mode=None):
     log("BEGIN", name)
     timer = "demenzia-smoke-" + secrets.token_hex(6)
     command("systemd-run", "--on-active=150s", "--unit=" + timer, *MANAGE, "disconnect")
     ok = False
     try:
-        command(*MANAGE, "connect", name, timeout=105)
+        resolver = None
+        if mode:
+            settings = {"dns": dns, "policy": {"mode": mode, "rules": ["*.ipify.org", "geosite:youtube"]}}
+            command(*MANAGE, "connect", name, "--options", data=json.dumps(settings), timeout=105)
+            resolver = command("resolvectl", "dns", IFACE).partition(":")[2].strip()
+            require(resolver.startswith(PROFILES[name].client + ":"), "missing DNS worker")
+        else:
+            command(*MANAGE, "connect", name, timeout=105)
         log("CONNECTED", name, "LAN", route(peer), "internet", route("1.0.0.1"))
         require(route(peer) == dev, "LAN route changed")
         require(route("1.0.0.1") == IFACE, "public route missed TUN")
-        network.verify_route(host, dns, (network.lan_config(), dev))
+        network.verify_route(host, dns, (network.lan_config(), dev), resolver=resolver)
         require(command("systemctl", "is-active", f"demenzia-client@{name}") == "active", "not active")
         before = counters()
         answer = command("dig", "+time=4", "+tries=1", "+short", "example.org", "A",
@@ -111,6 +118,16 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False):
         log("DNS", name, "stub", valid_dns(answer), "tunnel", valid_dns(direct_dns))
         if shield:
             check_filter(dns)
+        if mode:
+            for proto in ("+tcp", "+notcp"):
+                for site in ("www.youtube.com", "api.ipify.org"):
+                    chosen = command("dig", "+time=5", "+tries=1", proto, "+short", site, "A", desktop=True)
+                    log("SPLIT", mode, proto, site, "aliases", len(chosen.splitlines()))
+                    require(chosen and all(ipaddress.ip_address(item) in ipaddress.ip_network("198.18.0.0/15")
+                                           for item in chosen.splitlines()), "alias missing")
+                ads = command("dig", proto, "+tries=1", "+time=5", "+noall", "+comments",
+                              "pagead2.googlesyndication.com", "A", desktop=True)
+                require("status: NXDOMAIN," in ads, "shield bypassed by split DNS")
         observed = outside()
         after = counters()
         delta = [b - a for a, b in zip(before, after)]
@@ -119,7 +136,8 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False):
         require(command("systemctl", "is-active", f"demenzia-client@{name}") == "active", "session lost")
         require(route(peer) == dev, "LAN route drift")
         require(valid_dns(answer) and valid_dns(direct_dns), "DNS failed")
-        require(observed == [host] * len(SITES) and min(delta) > 0, "egress mismatch")
+        expected = {"exclude": [baseline[0], host], "include": [host, baseline[1]]}.get(mode, [host] * len(SITES))
+        require(observed == expected and min(delta) > 0, "egress mismatch")
         ok = True
     except Exception as exc:
         log("FAIL", name, str(exc)[:250])
@@ -148,6 +166,7 @@ def main():
     parser.add_argument("--live", required=True, action="store_true")
     parser.add_argument("--lan-peer", required=True)
     parser.add_argument("--shield", action="store_true")
+    parser.add_argument("--split", action="store_true", help="Also test both modes using the first profile")
     parser.add_argument("names", nargs="+", choices=PROFILES)
     args = parser.parse_args()
     require(os.geteuid() == 0 and int(os.environ["PKEXEC_UID"]) > 0, "Use pkexec")
@@ -168,6 +187,11 @@ def main():
         host, dns = public_ip(endpoint["host"]), public_ip(endpoint["dns"])
         require(host not in baseline, "already using gateway")
         results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield)
+        if name == args.names[0] and args.split and results[name]:
+            for mode in ("exclude", "include"):
+                results[mode] = trial(name, host, dns, peer, dev, direct, baseline, original, True, mode)
+                if not results[mode]:
+                    break
     log("RESULT", json.dumps(results))
     return 0 if all(results.values()) else 1
 
