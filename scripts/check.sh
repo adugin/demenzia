@@ -11,4 +11,5 @@ trap 'rm -rf -- "$tmp"' EXIT
 install -m644 clients/ubuntu/*.service server/ubuntu/*.service "$tmp/"
 systemd-analyze verify "$tmp"/*.service
 python3 -IB -m ruff check .
+python3 -IB -m ruff format --check .
 python3 -IB -m pytest
