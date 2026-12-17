@@ -15,17 +15,52 @@ ApplicationWindow {
     property int tabIndex: 0
     readonly property var pages: ["Home", "Routes", "Shield", "Settings"]
     readonly property bool compact: height < 700
+    property bool exiting: false
+    function protectDraft(index) {
+        let page = stack.depth && tabIndex === 1 ? stack.get(0) : null
+        if (!page || !page.dirty) return false
+        draft.destination = index
+        draft.open()
+        return true
+    }
     function switchTab(index) {
-        if (stack.busy || vpn.live.busy) return
+        if (stack.busy || vpn.live.busy || draft.visible || leaving.visible || ask.visible) return
+        if (index === tabIndex && stack.depth === 1) return
+        if (index !== tabIndex && protectDraft(index)) return
+        openTab(index)
+    }
+    function openTab(index) {
+        if (sheet.visible) sheet.close()
+        if (index === tabIndex && stack.depth > 1) {
+            stack.pop(null, StackView.Immediate)
+            return
+        }
         tabIndex = index
         stack.clear(StackView.Immediate)
         stack.push("qrc:/ui/" + pages[index] + ".qml", {}, StackView.Immediate)
     }
     function back() {
-        if (vpn.live.busy) return
+        if (vpn.live.busy || ask.visible || draft.visible || leaving.visible) return
         if (sheet.opened) sheet.close()
         else if (stack.depth > 1) stack.pop()
         else if (tabIndex !== 0) switchTab(0)
+    }
+    function quitClient() {
+        exiting = true
+        vpn.clearSession()
+        Qt.quit()
+    }
+    function finishExit() {
+        if (vpn.live.locked || vpn.live.connected) leaving.open()
+        else quitClient()
+    }
+    function requestExit() {
+        if (vpn.live.busy || vpn.live.pending) { present("Дождитесь завершения операции", false); return }
+        if (vpn.live.locked || vpn.live.connected || tabIndex === 1) {
+            win.showNormal()
+            win.requestActivate()
+        }
+        if (!protectDraft(-1)) finishExit()
     }
     function present(message, bad) {
         toastText.text = message
@@ -34,8 +69,11 @@ ApplicationWindow {
         toastTimer.restart()
     }
     onClosing: function(close) {
-        if (vpn.live.busy) { close.accepted = false; win.present("Дождитесь завершения операции", false) }
-        else if (vpn.hideOnClose()) { close.accepted = false; win.hide() }
+        if (exiting) return
+        close.accepted = false
+        if (vpn.live.busy) win.present("Дождитесь завершения операции", false)
+        else if (vpn.hideOnClose()) { vpn.clearSession(); win.hide() }
+        else win.requestExit()
     }
     Component.onCompleted: {
         Theme.light = Qt.binding(function(){ return vpn.info.prefs.light })
@@ -52,6 +90,7 @@ ApplicationWindow {
         function onPush(page) { if (!stack.busy && !vpn.live.busy) stack.push("qrc:/ui/" + page + ".qml") }
         function onPop() { win.back() }
         function onHome() { win.switchTab(0) }
+        function onExitRequested() { win.requestExit() }
         function onTab(index) { win.switchTab(index) }
         function onSheet(kind) { sheet.kind = kind; sheet.open() }
         function onMessage(text, error) { win.present(text,error) }
@@ -65,6 +104,7 @@ ApplicationWindow {
         function onMessage(text, error) { win.present(text, error) }
         function onNavigate(page) {
             if (page === "Home") win.switchTab(0)
+            else if (page === "Exit") win.quitClient()
             else if (page === "Back") win.back()
             else Nav.push(page)
         }
@@ -186,6 +226,7 @@ ApplicationWindow {
                     RowItem {
                         required property var modelData
                         readonly property bool current: sheet.protocols ? modelData.id === vpn.info.node.protocol : modelData.host === vpn.info.node.host
+                        enabled: !vpn.live.locked || current
                         text: sheet.protocols ? modelData.title : modelData.name
                         hint: sheet.protocols ? modelData.hint : modelData.display
                         glyph: sheet.protocols ? "key-round" : "server"
@@ -197,12 +238,62 @@ ApplicationWindow {
                         }
                     }
                 }
+                Txt {
+                    visible: vpn.live.locked; size: 14; color: Theme.muted
+                    Layout.fillWidth: true; Layout.margins: 10
+                    text: "Отключите VPN, чтобы изменить подключение."
+                }
                 UiButton {
-                    visible: !sheet.protocols
+                    visible: !sheet.protocols && !vpn.live.locked
                     Layout.fillWidth: true; kind: "secondary"; glyph: "plus"; text: "Добавить сервер"
                     onClicked: { sheet.close(); Nav.push("Setup") }
                 }
             }
+        }
+    }
+    Popup {
+        id: draft
+        property int destination: 0
+        function proceed() {
+            close()
+            if (destination === -1) win.finishExit()
+            else win.openTab(destination)
+        }
+        modal: true; focus: true; closePolicy: Popup.CloseOnEscape
+        width: Math.min(408, parent.width - 36); anchors.centerIn: parent; padding: 20
+        background: Rectangle { radius: 21; color: Theme.surface; border.color: Theme.line }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Txt { text: "Сохранить маршруты?"; size: 20; weight: Font.DemiBold; Layout.fillWidth: true }
+            Txt {
+                text: vpn.live.locked ? "Сейчас VPN подключён. Можно вернуться к списку или отменить правки."
+                      : "Изменения начнут действовать при следующем подключении."
+                size: 14; color: Theme.muted; Layout.fillWidth: true
+            }
+            UiButton {
+                objectName: "saveDraft"; text: "Сохранить"; visible: !vpn.live.locked; Layout.fillWidth: true
+                onClicked: { if (stack.get(0).commit()) draft.proceed(); else draft.close() }
+            }
+            UiButton { objectName: "stayDraft"; text: "Продолжить редактировать"; Layout.fillWidth: true; kind: "secondary"; onClicked: draft.close() }
+            UiButton { objectName: "dropDraft"; text: "Без сохранения"; Layout.fillWidth: true; kind: "danger"; onClicked: draft.proceed() }
+        }
+    }
+    Popup {
+        id: leaving
+        modal: true; focus: true; closePolicy: Popup.CloseOnEscape
+        width: Math.min(408, parent.width - 36); anchors.centerIn: parent; padding: 20
+        background: Rectangle { radius: 21; color: Theme.surface; border.color: Theme.line }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Txt { text: "Завершить приложение?"; size: 20; weight: Font.DemiBold; Layout.fillWidth: true }
+            Txt {
+                text: vpn.live.connected ? "Служба может сохранить подключение после закрытия окна."
+                      : "Без отключения останется сетевая блокировка."
+                size: 14; color: Theme.muted; Layout.fillWidth: true
+            }
+            UiButton { objectName: "stopAndQuit"; text: "Отключить и выйти"; Layout.fillWidth: true; onClicked: { leaving.close(); vpn.run("disconnectExit",{}) } }
+            UiButton { text: "Выйти без отключения"; Layout.fillWidth: true; kind: "secondary"; onClicked: win.quitClient() }
+            UiButton { objectName: "cancelExit"; text: "Отмена"; Layout.fillWidth: true; kind: "ghost"; onClicked: leaving.close() }
         }
     }
     Popup {

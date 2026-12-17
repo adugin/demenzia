@@ -300,11 +300,13 @@ class Desktop(QObject):
         if self.live["state"] == "off" and prefs.current(self.data):
             self.run("toggle", {})
 
-    def toggle(self, node):
-        if self.live["pending"] or self.live["state"] == "unknown":
+    def toggle(self, node, exit_after=False):
+        if self.live["pending"] or (self.live["state"] == "unknown" and not self.live["locked"]):
             raise ValueError("Дождитесь проверки службы")
         if self.live["locked"] or self.live["connected"]:
             action, label, args, data = "disconnect", "Отключаю VPN", (), None
+        elif exit_after:
+            raise ValueError("Состояние VPN изменилось. Проверьте подключение")
         else:
             if not node:
                 return self.navigate.emit("Setup")
@@ -318,7 +320,25 @@ class Desktop(QObject):
             client.admin(action, *args, data=data)
             return read_status()
         self._generation += 1
-        self.submit(action, label, change, self._update)
+        def changed(snapshot):
+            self._update(snapshot)
+            if exit_after and snapshot["state"] == "off" and not snapshot["locked"]:
+                self.navigate.emit("Exit")
+        self.submit(action, label, change, changed)
+
+    @Slot("QVariantMap", result=bool)
+    def saveRoutes(self, options):
+        try:
+            if self.busy or self.live["locked"] or self.live["connected"]:
+                raise ValueError("Сначала отключите VPN на главном экране")
+            selection = policy.validate(options)
+            policy.Matcher(policy.split(selection)[1], self._catalog["groups"])
+            self.save({**self.data, "routing": selection})
+            self.message.emit("Маршруты сохранены для следующего подключения", False)
+            return True
+        except Exception as exc:
+            self.message.emit(user_error(exc), True)
+            return False
 
     @Slot(str, "QVariantMap")
     def run(self, action, options):
@@ -336,8 +356,8 @@ class Desktop(QObject):
             self.message.emit(user_error(exc), True)
 
     def _run(self, action, options, node):
-        if action == "toggle":
-            return self.toggle(node)
+        if action in ("toggle", "disconnectExit"):
+            return self.toggle(node, exit_after=action == "disconnectExit")
         if action == "protocol":
             self.save(prefs.upsert(self.data, {**node, "protocol": options["id"]}))
         elif action == "server":
@@ -376,10 +396,7 @@ class Desktop(QObject):
             self.navigate.emit("Home")
             self.message.emit("Запись удалена с устройства. Службы VPS и ключи сохранены", False)
         elif action == "routing":
-            selection = policy.validate(options)
-            policy.Matcher(policy.split(selection)[1], self._catalog["groups"])
-            self.save({**self.data, "routing": selection})
-            self.message.emit("Маршруты сохранены для следующего подключения", False)
+            self.saveRoutes(options)
         elif action == "exportRules":
             selection = policy.validate(options["routing"])
             prefs.write(file_path(options["url"]), json.dumps(selection, ensure_ascii=False, indent=2).encode())

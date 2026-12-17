@@ -39,7 +39,7 @@ ScreenPage {
             model: [{id:"light",title:"Светлая тема",icon:"sun",show:true}, {id:"motion",title:"Анимация",icon:"zap",show:true},
                 {id:"startup",title:"Запускать при входе",icon:"power",show:root.cap.startup},
                 {id:"autoConnect",title:"Подключать при автозапуске",icon:"link-2",show:root.prefs.startup},
-                {id:"tray",title:"Сворачивать в трей",icon:"monitor",show:root.cap.tray},
+                {id:"tray",title:"При закрытии сворачивать в трей",icon:"monitor",show:root.cap.tray},
                 {id:"notify",title:"Уведомления в трее",icon:"info",show:root.cap.tray && root.prefs.tray}]
             RowItem {
                 required property var modelData
@@ -54,5 +54,7 @@ ScreenPage {
         RowItem { text: "Диагностика"; glyph: "logs"; onClicked: Nav.push("Diagnostics") }
         Divider {}
         RowItem { text: "О приложении"; glyph: "info"; onClicked: Nav.push("About") }
+        Divider {}
+        RowItem { text: "Завершить приложение"; glyph: "power"; onClicked: Nav.exitRequested() }
     }
 }

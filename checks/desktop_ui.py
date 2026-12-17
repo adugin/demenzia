@@ -261,6 +261,39 @@ class DesktopTests(unittest.TestCase):
             provision.assert_not_called()
             admin.assert_not_called()
 
+    def test_pending_route_edits_are_protected(self):
+        self.click("tab1")
+        self.item("routeEntry").setProperty("text", "*.Example.ORG")
+        self.click("tab2")
+        self.click("stayDraft")
+        self.assertTrue(self.item("routesPage").property("dirty"))
+        self.click("tab3")
+        self.click("saveDraft")
+        self.assertEqual(self.api.data["routing"], dict(mode="exclude", rules=["*.example.org"]))
+        self.assertTrue(self.item("settingsPage").isVisible())
+        self.click("tab1")
+        self.item("routeEntry").setProperty("text", "bad")
+        self.window.back()
+        QTest.qWait(250)
+        self.click("saveDraft")
+        self.assertTrue(self.item("routesPage").isVisible())
+        self.window.requestExit()
+        QTest.qWait(250)
+        self.click("stayDraft")
+        self.click("tab0")
+        self.click("dropDraft")
+        self.assertTrue(self.item("powerDial").isVisible())
+        self.assertEqual(self.api.data["routing"]["rules"], ["*.example.org"])
+
+    def test_exit_prompt_preserves_an_active_session_on_cancel(self):
+        self.api._update({**offline, "state": "on", "locked": True, "protocol": "kuz"})
+        with patch("desktop.client.admin") as admin:
+            self.window.requestExit()
+            QTest.qWait(250)
+            self.click("cancelExit")
+            self.assertTrue(self.window.isVisible())
+            admin.assert_not_called()
+
     def test_routes_are_editable_without_tunnel(self):
         self.click("tab1")
         self.item("routeEntry").setProperty("text", "*.example.org")
