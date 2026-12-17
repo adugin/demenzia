@@ -35,6 +35,8 @@ SERVER_FILES = (
     "src/gost.cnf", "src/pq.cnf", "src/transport.c", "src/certcheck.c", "src/cert_policy.h",
     "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
     "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
+    "src/shield.py", "scripts/install-shield.sh", "units/demenzia-shield.service",
+    "units/demenzia-shield-net.service",
 )
 
 
@@ -188,8 +190,14 @@ def registration_reply(cmd, certs, timeout=120):
                     proc.kill()
 
 
+def shield_request(host, user, ssh_port, names, request, password="", confirm=None):
+    with session(host, user, ssh_port, names, password, confirm) as run:
+        return run("/usr/bin/python3 -IB /opt/demenzia/shield.py control",
+                   data=request, reply=True, timeout=300)
+
+
 def provision(host, user, ssh_port, dns, names, progress=print, *,
-              password="", confirm=None, start=False):
+              password="", confirm=None, start=False, shield=False):
     import shlex
     host, dns = public_ip(host), public_ip(dns)
     args = host, user, ssh_port, names, password, confirm
@@ -201,7 +209,8 @@ def provision(host, user, ssh_port, dns, names, progress=print, *,
         progress("Создание локальных ключей")
         certs = admin("prepare", data=dict.fromkeys(names, host))
         progress("Сборка сервера и установка зависимостей")
-        run("/bin/bash -c " + shlex.quote(SETUP), data=bundle(), timeout=3600)
+        setup = SETUP + ("bash scripts/install-shield.sh\n" if shield else "")
+        run("/bin/bash -c " + shlex.quote(setup), data=bundle(), timeout=3600)
         progress("Повторный вход по SSH и закрепление сертификатов")
         with session(*args) as fresh:
             fresh("/usr/sbin/sshd -t")
