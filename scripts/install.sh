@@ -42,7 +42,7 @@ install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
-    install -m644 src/{client,gui,desktop,password_ssh,gateway_probe}.py "$prefix/"
+    install -m644 src/{client,gui,desktop,share,password_ssh,gateway_probe}.py "$prefix/"
     install -m644 src/preferences.py "$prefix/"
     install -d -m755 "$prefix/contracts"
     install -m644 contracts/settings-v1.schema.json "$prefix/contracts/"

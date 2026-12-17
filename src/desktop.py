@@ -113,6 +113,7 @@ class Desktop(QObject):
         self._snapshot = dict(state="unknown", locked=False, protocol="", time="00:00", rx="", tx="")
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="demenzia")
         self._reading = self._closing = False
+        self._generation = 0
         self._job = self._note = ""
         self._trusted = False
         self._confirm = threading.Event()
@@ -122,7 +123,7 @@ class Desktop(QObject):
         self._secret = None
         self._diagnostic = ""
         self._events = []
-        self._status.connect(self._update)
+        self._status.connect(self._accept_status)
         self._result.connect(self._finish)
         self._progress.connect(self._set_note)
         self._expiry = QTimer(self, singleShot=True, interval=180000)
@@ -191,21 +192,27 @@ class Desktop(QObject):
         self.changed.emit()
 
     def poll(self):
-        if self._closing or self._reading:
+        if self._closing or self._reading or self._job in ("connect", "disconnect"):
             return
         self._reading = True
+        generation = self._generation
         def read():
             try:
                 snapshot = read_status()
             except Exception:
                 snapshot = dict(self._snapshot, state="unknown")
             if not self._closing:
-                self._status.emit(snapshot)
+                self._status.emit((generation, snapshot))
         self._pool.submit(read)
 
     @Slot(object)
-    def _update(self, snapshot):
+    def _accept_status(self, result):
         self._reading = False
+        generation, snapshot = result
+        if generation == self._generation:
+            self._update(snapshot)
+
+    def _update(self, snapshot):
         if self._snapshot != snapshot:
             if self._snapshot["state"] != snapshot["state"]:
                 self._events = (self._events + [time.strftime("%H:%M:%S") + "  " + snapshot["state"]])[-30:]
@@ -290,6 +297,7 @@ class Desktop(QObject):
         def change():
             client.admin(action, *args, data=data)
             return read_status()
+        self._generation += 1
         self.submit(action, label, change, self._update)
 
     @Slot(str, "QVariantMap")
@@ -349,6 +357,10 @@ class Desktop(QObject):
             selection = policy.validate(options["routing"])
             prefs.write(file_path(options["url"]), json.dumps(selection, ensure_ascii=False, indent=2).encode())
             self.message.emit("Правила сохранены в JSON", False)
+        elif action == "exportCode":
+            from share import as_png, encode_routes
+            prefs.write(file_path(options["url"]), as_png(encode_routes(self.data["routing"]["rules"])))
+            self.message.emit("QR-код сохранён", False)
         elif action in ("backup", "restore"):
             path = file_path(options["url"])
             secret = options["password"]
@@ -376,10 +388,23 @@ class Desktop(QObject):
         else:
             raise ValueError("Действие недоступно")
 
+    @Slot(result=str)
+    def routeCode(self):
+        from share import image_url, encode_routes
+        try:
+            return image_url(encode_routes(self.data["routing"]["rules"]))
+        except Exception as exc:
+            self.message.emit(user_error(exc), True)
+            return ""
+
     @Slot(str, result="QVariantList")
     def importRules(self, url):
         try:
-            return policy.parse_list(prefs.read_limited(file_path(url), 1048576).decode("utf-8-sig"))
+            path = file_path(url)
+            if path.suffix.lower() in (".jpg", ".png", ".jpeg"):
+                from share import read_routes
+                return read_routes(path)
+            return policy.parse_list(prefs.read_limited(path, 1048576).decode("utf-8-sig"))
         except Exception as exc:
             self.message.emit(user_error(exc), True)
             return []
