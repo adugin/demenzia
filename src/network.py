@@ -148,11 +148,31 @@ def direct_lan(cidr):
     return str(subnet), dev
 
 
-def split_rules(policy, wan, lan):
+def app_group(uid):
+    if type(uid) is not int or not 1 <= uid < 4294967295:
+        raise ValueError("Неверный пользователь сеанса")
+    return f"user.slice/user-{uid}.slice/user@{uid}.service/demenzia.slice"
+
+
+def app_marker(uid, invocation):
+    app_group(uid)
+    if not re.fullmatch(r"[a-f0-9]{32}", invocation):
+        raise ValueError("Неизвестный экземпляр службы")
+    return Path(f"/run/demenzia-apps-{uid}-{invocation}.active")
+
+
+def app_inode(uid):
+    group = Path("/sys/fs/cgroup") / app_group(uid)
+    if not (group / "cgroup.procs").is_file():
+        raise ValueError("Нет пользовательской группы приложений")
+    return group.stat().st_ino
+
+
+def split_rules(policy, wan, lan, app_uid=None):
     from policy import split, validate, POOL
     policy = validate(policy)
     networks, domains = split(policy)
-    if not networks and not domains:
+    if not networks and not domains and app_uid is None:
         return "", ""
     if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in (IFACE, "lo"):
         raise ValueError("Недопустимый интерфейс для исключений")
@@ -161,16 +181,23 @@ def split_rules(policy, wan, lan):
         members.append(str(POOL))
     prefix = f"add rule inet {GUARD}"
     rules = [
-        f"add set inet {GUARD} selected {{ type ipv4_addr; flags interval; auto-merge; }}",
-        f"add element inet {GUARD} selected {{ {', '.join(members)} }}",
         f"add chain inet {GUARD} select_path {{ type route hook output priority mangle; policy accept; }}",
         f'{prefix} select_path oifname != "{IFACE}" return',
         f"{prefix} select_path meta l4proto {{ tcp, udp }} th dport {{ 53, 853 }} return",
     ]
     if lan:
         rules.append(f"{prefix} select_path ip daddr {lan[0]} return")
-    invert = "!= " if policy["mode"] == "include" else ""
-    rules.append(f"{prefix} select_path ip daddr {invert}@selected meta mark set {BYPASS}")
+    if app_uid is not None:
+        group = app_group(app_uid)
+        level = group.count("/") + 1
+        rules.append(f'{prefix} select_path meta nfproto ipv4 meta l4proto {{ tcp, udp }} '
+                     f'meta skuid {app_uid} socket cgroupv2 level {level} "{group}" meta mark set {BYPASS} return')
+    if members:
+        invert = "!= " if policy["mode"] == "include" else ""
+        rules.extend([
+            f"add set inet {GUARD} selected {{ type ipv4_addr; flags interval; auto-merge; }}",
+            f"add element inet {GUARD} selected {{ {', '.join(members)} }}",
+            f"{prefix} select_path ip daddr {invert}@selected meta mark set {BYPASS}"])
     if domains:
         rules.extend([
             f"add map inet {GUARD} targets {{ type ipv4_addr : ipv4_addr; }}",
@@ -192,8 +219,8 @@ def split_rules(policy, wan, lan):
     return "\n".join(rules) + "\n", allow
 
 
-def guard_rules(host, port, dns, lan=None, *, policy=None, wan=""):
-    extra, allow = split_rules(policy, wan, lan) if policy else ("", "")
+def guard_rules(host, port, dns, lan=None, *, policy=None, wan="", app_uid=None):
+    extra, allow = split_rules(policy, wan, lan, app_uid) if policy else ("", "")
     bypass = ""
     if lan:
         subnet, dev = lan

@@ -6,6 +6,7 @@ import socket
 import sys
 import tempfile
 import time
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import network as net
@@ -30,6 +31,40 @@ def check_gateway_links():
         shared.verify()
     assert not net.Firewall("demenzia_gateway").read()
     print("Guest rules coexist and retire independently of the main link")
+
+
+def check_applications():
+    # The container needs read-only visibility of its actual cgroup path.
+    import os
+    import re
+    group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/").rstrip("/")
+    if not group:
+        if "--apps" in sys.argv:
+            raise RuntimeError("Run with --cgroupns=host and read-only cgroupfs")
+        return
+    if not re.fullmatch(r"[a-zA-Z0-9_/.-]+", group) or not Path("/sys/fs/cgroup", group).is_dir():
+        raise RuntimeError("Unexpected container cgroup")
+    for uid in [os.geteuid(), os.geteuid() + 1]:
+        for domains in (False, True):
+            with tempfile.TemporaryDirectory() as temp:
+                guard = net.Firewall(net.GUARD, Path(temp))
+                settings = dict(mode="include", rules=["*.example.org"]) if domains else dict(mode="all", rules=[])
+                with patch.object(net, "app_group", return_value=group):
+                    rules = net.guard_rules("8.8.4.4", 46404, "1.1.1.1", ("192.168.2.0/24", "management"),
+                                            policy=settings, wan="outside", app_uid=uid)
+                guard.install(rules)
+                if domains:
+                    guard.add_targets([("198.18.1.3", "8.8.8.8")])
+                dest = "198.18.1.3" if domains else "8.8.8.8"
+                for tcp in (False, True):
+                    direct = uid == os.geteuid()
+                    observe(dest, "wan" if direct else "tun", wan if direct else tun, "8.8.8.8", tcp=tcp)
+                    observe("1.1.1.1", "tun", tun, "1.1.1.1", port=53, tcp=tcp)
+                    observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=tcp)
+                observe("9.9.9.9", None, None, None, port=53)
+                guard.verify()
+                guard.remove()
+    print("Application routing: real socket match, wrong UID, TCP/UDP, protected DNS and LAN OK")
 
 
 def link(device, source, next_hop):
@@ -80,6 +115,8 @@ if __name__ == "__main__":
             "table", str(net.TABLE))
     net.run("ip", "route", "add", "throw", "192.168.2.0/24", "table", str(net.TABLE))
     net.run("ip", "-4", "rule", "add", *net.RULE)
+    if "--apps" in sys.argv:
+        check_applications()
     for mode in ("exclude", "include"):
         with tempfile.TemporaryDirectory() as folder:
             guard = net.Firewall(net.GUARD, Path(folder))

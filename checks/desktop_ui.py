@@ -96,7 +96,7 @@ class DesktopTests(unittest.TestCase):
                 self.click("tab" + str(i))
                 self.assertTrue(self.item(title).isVisible())
                 self.assertFalse(self.window.grabWindow().isNull())
-            for page in ["Setup", "Server", "Share", "Backup", "Diagnostics", "Connection", "About", "Pair", "Devices"]:
+            for page in ["Setup", "Server", "Share", "Backup", "Diagnostics", "Connection", "About", "Pair", "Devices", "Applications"]:
                 self.api.navigate.emit(page)
                 QTest.qWait(200)
                 self.assertEqual(self.item("stack").property("depth"), 2, page)
@@ -205,6 +205,39 @@ class DesktopTests(unittest.TestCase):
         QTest.qWait(260)
         self.assertFalse(self.api.info["transfer"])
         self.api._access = {}
+
+    def test_application_shortcut_and_guard(self):
+        self.api._programs = [dict(id="fixture.desktop", name="Fixture", reason=""),
+                              dict(id="deny.desktop", name="D-Bus", reason="D-Bus")]
+        self.click("tab3")
+        self.click("appLauncher")
+        self.click("toggleAppRoutes")
+        self.assertTrue(self.api.opts["apps"])
+        self.assertFalse(self.item("launch-fixture.desktop").isEnabled())
+        self.click("pin-fixture.desktop")
+        self.assertEqual(self.api.info["favorites"], ["fixture.desktop"])
+        self.assertFalse(self.item("pin-deny.desktop").isEnabled())
+        self.api.preview = False
+        connected = {**offline, "state": "on", "protocol": "kuz", "locked": True, "appRouting": True}
+        with patch("desktop.client.admin") as admin, patch("desktop.read_status", return_value=connected), \
+             patch("desktop.applications.prepare") as prepare, patch("desktop.applications.launch") as launch, \
+             patch("desktop.applications.count_sockets", return_value=3):
+            self.api.run("toggle", {})
+            for _ in range(40):
+                QTest.qWait(25)
+                if not self.api.busy:
+                    break
+            prepare.assert_called_once()
+            self.assertIs(admin.call_args.kwargs["data"]["apps"], True)
+            self.assertFalse(self.item("toggleAppRoutes").isEnabled())
+            self.click("launch-fixture.desktop")
+            launch.assert_called_once_with("fixture.desktop", "kuz")
+            self.click("checkSockets")
+            self.assertEqual(self.api.info["sockets"], 3)
+        self.api._update(offline)
+        self.api.opts["apps"] = False
+        self.api._favorites.clear()
+        self.api._programs = []
 
     def test_filter_editor_uses_server_data(self):
         self.click("tab2")

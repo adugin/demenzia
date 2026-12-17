@@ -25,12 +25,17 @@ def log(*args):
 
 def command(*args, timeout=12, check=True, desktop=False, data=None):
     kwargs = {}
+    env = {"PATH": SAFE_PATH, "LC_ALL": "C"}
     if desktop:
         uid = int(os.environ["PKEXEC_UID"])
         import pwd
         kwargs = dict(user=uid, group=pwd.getpwuid(uid).pw_gid, extra_groups=[])
+        env.update(XDG_RUNTIME_DIR=f"/run/user/{uid}",
+                   DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{uid}/bus")
+    elif args[0] == "/usr/libexec/demenzia-session":
+        env["PKEXEC_UID"] = str(int(os.environ["PKEXEC_UID"]))
     result = subprocess.run(args, input=data, check=check, capture_output=True, timeout=timeout,
-                            env={"PATH": SAFE_PATH, "LC_ALL": "C"}, text=True, **kwargs)
+                            env=env, text=True, **kwargs)
     return result.stdout.strip()
 
 
@@ -43,11 +48,13 @@ def route(addr):
     return json.loads(command("ip", "-j", "-4", "route", "get", addr))[0]["dev"]
 
 
-def outside():
+def outside(application=False):
+    prefix = (["/usr/bin/systemd-run", "--user", "--quiet", "--scope",
+               "--slice=demenzia.slice", "--collect", "--"] if application else [])
     result = []
     for url in SITES:
         try:
-            ip = command("curl", "--noproxy", "*", "-4fsS", "--connect-timeout", "4",
+            ip = command(*prefix, "/usr/bin/curl", "--disable", "--noproxy", "*", "-4fsS", "--connect-timeout", "4",
                          "--max-time", "8", url, desktop=True)
             result.append(public_ip(ip))
         except (ValueError, subprocess.SubprocessError) as exc:
@@ -88,7 +95,7 @@ def check_filter(dns):
     log("SHIELD", "DNS over UDP/TCP blocked ads, allowed YouTube and example.org")
 
 
-def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, mode=None):
+def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, mode=None, apps=False):
     log("BEGIN", name)
     timer = "demenzia-smoke-" + secrets.token_hex(6)
     command("systemd-run", "--on-active=150s", "--unit=" + timer, *MANAGE, "disconnect")
@@ -97,6 +104,9 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
         resolver = None
         settings = {"host": host, "dns": dns, "policy": {"mode": mode or "all",
                     "rules": ["*.ipify.org", "geosite:youtube"] if mode else []}}
+        if apps:
+            command("/usr/bin/systemctl", "--user", "start", "demenzia.slice", desktop=True)
+            settings["apps"] = True
         command("/usr/libexec/demenzia-session", "connect", name, "--options",
                 data=json.dumps(settings), timeout=105)
         if mode:
@@ -129,6 +139,14 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
                               "pagead2.googlesyndication.com", "A", desktop=True)
                 require("status: NXDOMAIN," in ads, "shield bypassed by split DNS")
         observed = outside()
+        if apps:
+            invocation = command("systemctl", "show", "--property=InvocationID", "--value",
+                                 f"demenzia-client@{name}.service")
+            marker = network.app_marker(int(os.environ["PKEXEC_UID"]), invocation)
+            require(marker.is_file(), "missing session-specific app marker")
+            require(outside(application=True) == baseline, "application egress mismatch")
+            require(outside() == [host] * len(SITES), "other applications escaped")
+            log("APPS", "user scope direct, ordinary processes still on VPN")
         after = counters()
         delta = [b - a for a, b in zip(before, after)]
         log("TRAFFIC", name, "rx/tx", *delta, "VPS matches", observed.count(host))
@@ -147,6 +165,8 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
                     "-o", "cat", check=False)[-1800:])
     finally:
         command("/usr/libexec/demenzia-session", "disconnect", timeout=60)
+        if apps and "marker" in locals():
+            require(not marker.exists(), "application marker remains")
         clean()
         state = command("systemctl", "show", f"demenzia-client@{name}.service",
                         "-p", "ActiveState", "-p", "Result").splitlines()
@@ -168,6 +188,7 @@ def main():
     parser.add_argument("--live", required=True, action="store_true")
     parser.add_argument("--lan-peer", required=True)
     parser.add_argument("--shield", action="store_true")
+    parser.add_argument("--apps", action="store_true", help="Test the user scope using the first profile")
     parser.add_argument("--split", action="store_true", help="Also test both modes using the first profile")
     parser.add_argument("names", nargs="+", choices=PROFILES)
     args = parser.parse_args()
@@ -188,7 +209,8 @@ def main():
         endpoint = json.loads((client_path(ETC, name) / "endpoint.json").read_bytes())
         host, dns = public_ip(endpoint["host"]), public_ip(endpoint["dns"])
         require(host not in baseline, "already using gateway")
-        results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield)
+        results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield,
+                              apps=args.apps and name == args.names[0])
         if name == args.names[0] and args.split and results[name]:
             for mode in ("exclude", "include"):
                 results[mode] = trial(name, host, dns, peer, dev, direct, baseline, original, True, mode)

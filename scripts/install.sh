@@ -10,11 +10,11 @@ case $1 in
             if [[ -n ${2:-} ]]; then
                 /usr/bin/python3 -IB -c 'import sys; sys.path.insert(0, "src"); import network; network.direct_lan(sys.argv[1])' "$2"
             fi
-            /usr/bin/python3 -I -c "import paramiko, jsonschema, cryptography, PIL" || {
-                echo 'Install python3-paramiko python3-jsonschema python3-cryptography python3-pil' >&2
+            /usr/bin/python3 -I -c "import paramiko, jsonschema, cryptography, PIL; from gi.repository import Gio" || {
+                echo 'Install python3-paramiko python3-jsonschema python3-cryptography python3-pil python3-gi' >&2
                 exit 1
             }
-            for cmd in ssh pkexec nft resolvectl ip; do command -v "$cmd" >/dev/null; done ;;
+            for cmd in ssh pkexec nft resolvectl ip ss systemd-run; do command -v "$cmd" >/dev/null; done ;;
     server) [[ $(uname -m) == x86_64 && -f /etc/os-release ]]
             grep -qx 'ID=ubuntu' /etc/os-release ;;
     *) exit 2 ;;
@@ -43,7 +43,7 @@ if [[ $1 == server ]]; then
     install -m644 src/devices.py "$prefix/"
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
-    install -m644 src/{client,gui,desktop,share,password_ssh,gateway_probe}.py "$prefix/"
+    install -m644 src/{client,gui,desktop,applications,share,password_ssh,gateway_probe}.py "$prefix/"
     install -m644 src/preferences.py "$prefix/"
     install -d -m755 "$prefix/contracts"
     install -m644 contracts/settings-v1.schema.json "$prefix/contracts/"

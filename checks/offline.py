@@ -160,6 +160,28 @@ class Provisioning(unittest.TestCase):
 
 
 class SessionHelper(unittest.TestCase):
+    def test_application_routing_uses_only_pkexec_caller(self):
+        import os
+        with patch.dict(os.environ, {"PKEXEC_UID": "1000"}):
+            options = manage.connect_options({"apps": True})
+            self.assertEqual(options["app_uid"], 1000)
+            self.assertNotIn("app_uid", manage.connect_options({"apps": False}))
+            for bad in ({"apps": 1}, {"app_uid": 2}, {"apps": "other.slice"}):
+                with self.assertRaises(ValueError):
+                    manage.connect_options(bad)
+        for uid in ("0", "-1", "4294967295", "21; bad"):
+            with patch.dict(os.environ, {"PKEXEC_UID": uid}), self.assertRaises(ValueError):
+                manage.connect_options({"apps": True})
+        rules = network.guard_rules("8.8.8.8", 46404, "1.1.1.1", policy=options["policy"],
+                                    app_uid=1000, wan="wlan0")
+        self.assertIn('meta skuid 1000 socket cgroupv2 level 4 "user.slice/user-1000.slice/'
+                      'user@1000.service/demenzia.slice"', rules)
+        self.assertLess(rules.index("53, 853"), rules.index("socket cgroupv2"))
+        self.assertNotIn("@selected", rules)
+        with self.assertRaises(ValueError):
+            network.app_marker(1000, "../../bad")
+        self.assertNotEqual(network.app_marker(1000, "0" * 32), network.app_marker(1000, "1" * 32))
+
     def test_desktop_options_cross_admin_boundary(self):
         request = {"host": "8.8.8.8", "dns": "1.1.1.1",
                    "policy": {"mode": "exclude", "rules": ["*.ipify.org", "geosite:youtube"]}}

@@ -12,13 +12,14 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QSystemTrayIcon
 
 import client
+import applications
 import network
 import pairing
 import policy
 import preferences as prefs
 from profiles import PROFILES, public_ip
 
-OPTIONS = dict(light=False, motion=True, notify=True, tray=True, hideIp=True, autoConnect=False)
+OPTIONS = dict(light=False, motion=True, notify=True, tray=True, hideIp=True, autoConnect=False, apps=False)
 LINKS = {
     "firefox": "https://addons.mozilla.org/addon/ublock-origin/",
     "chrome": "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh",
@@ -65,7 +66,8 @@ def read_status():
             stats["time"] = f"{elapsed // 3600:02d}:{elapsed // 60 % 60:02d}:{elapsed % 60:02d}"
         except (ValueError, OSError, subprocess.SubprocessError):
             state = "unknown"
-    return dict(state=state, locked=lock, protocol=name, **stats)
+    app_routing = state == "on" and applications.active(name)
+    return dict(state=state, locked=lock, protocol=name, appRouting=app_routing, **stats)
 
 
 def user_error(exc):
@@ -124,6 +126,9 @@ class Desktop(QObject):
         self._server = {}
         self._domain = {}
         self._access = {}
+        self._programs = []
+        self._favorites = [] if preview else self.config.value("favorites", [], type=list)
+        self._sockets = -1
         self._packet = self._transfer = {}
         self._secret = None
         self._diagnostic = ""
@@ -156,9 +161,10 @@ class Desktop(QObject):
                     lan=network.lan_config(), routing=self.data["routing"], prefs=self.opts,
                     geoVersion=self._catalog["version"], shield=self._shield,
                     domain=self._domain, serverStatus=self._server, access=self._access, transfer=self._transfer,
+                    programs=self._programs, favorites=self._favorites, sockets=self._sockets,
                     session=self._secret is not None, diagnostic=self._diagnostic,
                     capabilities=dict(tray=self.tray, startup=True, linux=True, manage=bool(node and not node.get("guest")),
-                                      guest=True, apps=False, proxy=False))
+                                      guest=True, apps=True, proxy=False))
 
     @Property("QStringList", constant=True)
     def groups(self):
@@ -220,6 +226,9 @@ class Desktop(QObject):
 
     def _update(self, snapshot):
         if self._snapshot != snapshot:
+            if self._sockets >= 0 and not snapshot.get("appRouting"):
+                self._sockets = -1
+                self.changed.emit()
             if self._snapshot["state"] != snapshot["state"]:
                 self._events = (self._events + [time.strftime("%H:%M:%S") + "  " + snapshot["state"]])[-30:]
             self._snapshot = snapshot
@@ -301,7 +310,11 @@ class Desktop(QObject):
                 return self.navigate.emit("Setup")
             action, label, args = "connect", "Подтвердите подключение", (node["protocol"], "--options")
             data = dict(host=node["host"], dns=node["dns"], policy=self.data["routing"])
+            if self.opts["apps"]:
+                data["apps"] = True
         def change():
+            if data and data.get("apps"):
+                applications.prepare()
             client.admin(action, *args, data=data)
             return read_status()
         self._generation += 1
@@ -312,7 +325,8 @@ class Desktop(QObject):
         try:
             if self.busy:
                 raise ValueError("Дождитесь завершения текущей операции")
-            if self.preview and action not in {"protocol", "server", "setting", "routing", "importRules", "edit"}:
+            if self.preview and action not in {"protocol", "server", "setting", "routing", "importRules",
+                                               "edit", "programs", "favorite"}:
                 raise ValueError("В режиме просмотра службы и файлы не изменяются")
             if self.live["locked"] and action in {"protocol", "server", "provision", "remote", "edit",
                                                  "forget", "routing", "restore", "shield", "devices", "pair", "accept"}:
@@ -330,6 +344,8 @@ class Desktop(QObject):
             self.save({**self.data, "current": options["id"]})
         elif action == "setting":
             name = options["name"]
+            if name == "apps" and (self.live["locked"] or self.live["connected"]):
+                raise ValueError("Отключите VPN для изменения маршрута приложений")
             if name not in self.opts or type(options["value"]) is not bool:
                 raise ValueError("Неверная настройка")
             value = options["value"]
@@ -343,6 +359,8 @@ class Desktop(QObject):
                 self.config.setValue(name, value)
             self.opts[name] = value
             self.changed.emit()
+        elif action in ("programs", "favorite", "launch", "sockets"):
+            self.application(action, options)
         elif action == "edit":
             updated = {**node, "name": options["name"].strip()}
             if not node.get("guest"):
@@ -403,6 +421,37 @@ class Desktop(QObject):
     def clearTransfer(self):
         self._packet = self._transfer = {}
         self.changed.emit()
+
+    def application(self, action, options):
+        if action == "programs":
+            if not self.preview:
+                self.submit(action, "Читаю список приложений", applications.catalog,
+                            lambda items: setattr(self, "_programs", items))
+            return
+        if action == "sockets":
+            if not self.live.get("appRouting"):
+                raise ValueError("Исключения не активны в этом сеансе")
+            self.submit(action, "Проверяю сокеты", applications.count_sockets,
+                        lambda count: setattr(self, "_sockets", count))
+            return
+        key = options["id"]
+        if not any(p["id"] == key and not p["reason"] for p in self._programs):
+            raise ValueError("Выберите поддерживаемое приложение")
+        if action == "favorite":
+            if key in self._favorites:
+                self._favorites.remove(key)
+            else:
+                self._favorites.append(key)
+            if not self.preview:
+                self.config.setValue("favorites", self._favorites)
+            self.changed.emit()
+            return
+        if not self.live.get("appRouting") or not self.live["connected"]:
+            raise ValueError("Сначала включите исключения и подключите VPN")
+        profile = self.live["protocol"]
+        self._sockets = -1
+        self.submit(action, "Запускаю в отдельной группе", lambda: applications.launch(key, profile),
+                    lambda _: self.message.emit("Запрос на запуск передан. Проверьте соединения группы", False))
 
     def transfer(self, packet, outgoing):
         from share import image_url
