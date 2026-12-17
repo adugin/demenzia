@@ -44,7 +44,7 @@ def show(preview=False, autostart=False):
     session = QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)
     endpoint = session + ("/demenzia-preview" if preview else "/demenzia-desktop")
     lock = QLockFile(endpoint + ".lock")
-    if not lock.tryLock():
+    if not lock.tryLock(0):
         another = QLocalSocket()
         another.connectToServer(endpoint)
         if another.waitForConnected(1500):

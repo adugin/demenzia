@@ -95,13 +95,13 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
     ok = False
     try:
         resolver = None
+        settings = {"host": host, "dns": dns, "policy": {"mode": mode or "all",
+                    "rules": ["*.ipify.org", "geosite:youtube"] if mode else []}}
+        command("/usr/libexec/demenzia-session", "connect", name, "--options",
+                data=json.dumps(settings), timeout=105)
         if mode:
-            settings = {"dns": dns, "policy": {"mode": mode, "rules": ["*.ipify.org", "geosite:youtube"]}}
-            command(*MANAGE, "connect", name, "--options", data=json.dumps(settings), timeout=105)
             resolver = command("resolvectl", "dns", IFACE).partition(":")[2].strip()
             require(resolver.startswith(PROFILES[name].client + ":"), "missing DNS worker")
-        else:
-            command(*MANAGE, "connect", name, timeout=105)
         log("CONNECTED", name, "LAN", route(peer), "internet", route("1.0.0.1"))
         require(route(peer) == dev, "LAN route changed")
         require(route("1.0.0.1") == IFACE, "public route missed TUN")
@@ -141,10 +141,12 @@ def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False, 
         ok = True
     except Exception as exc:
         log("FAIL", name, str(exc)[:250])
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            log("Command error", exc.stderr[-550:].replace(host, "[VPS]"))
         log(command("journalctl", "-u", f"demenzia-client@{name}", "-n", "18", "--no-pager",
                     "-o", "cat", check=False)[-1800:])
     finally:
-        command(*MANAGE, "disconnect", timeout=60)
+        command("/usr/libexec/demenzia-session", "disconnect", timeout=60)
         clean()
         state = command("systemctl", "show", f"demenzia-client@{name}.service",
                         "-p", "ActiveState", "-p", "Result").splitlines()

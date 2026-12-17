@@ -11,6 +11,7 @@ os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QML_
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import gui
 import desktop
+import manage
 import preferences
 import share
 from PySide6.QtCore import Qt, QPointF, QObject, QUrl, qInstallMessageHandler
@@ -126,6 +127,8 @@ class DesktopTests(unittest.TestCase):
             self.click("powerDial")
             admin.assert_called_once_with("connect", "magma", "--options",
                 data={"host": "8.8.8.8", "dns": "1.1.1.1", "policy": {"mode": "exclude", "rules": ["*.ipify.org"]}})
+            data = admin.call_args.kwargs["data"]
+            self.assertEqual(manage.connect_options(data), data)
             self.assertTrue(self.api.live["connected"])
             self.api.run("protocol", {"id": "kuz"})
             self.assertEqual(self.api.info["protocol"]["id"], "magma")

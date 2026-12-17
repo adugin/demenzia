@@ -94,6 +94,17 @@ def enroll(command, request):
     print(json.dumps(result))
 
 
+def connect_options(data):
+    import policy
+    if not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host"}:
+        raise ValueError("Неверные параметры подключения")
+    config = {"policy": policy.validate(data.get("policy", policy.DEFAULT))}
+    for key in ("dns", "host"):
+        if key in data:
+            config[key] = public_ip(data[key])
+    return config
+
+
 def main(args):
     if os.geteuid() != 0:
         raise PermissionError()
@@ -113,16 +124,7 @@ def main(args):
             if guard.marker.exists() or guard.read() is not None:
                 raise RuntimeError("Сначала отключите предыдущий сеанс")
             options = Path(f"/run/demenzia-options-{name}.json")
-            config = {}
-            if flags:
-                from policy import validate
-                data = read_message(sys.stdin.buffer)
-                if not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host"}:
-                    raise ValueError("Неверные параметры подключения")
-                config["policy"] = validate(data.get("policy", policy.DEFAULT))
-                for key in ("dns", "host"):
-                    if key in data:
-                        config[key] = public_ip(data[key])
+            config = connect_options(read_message(sys.stdin.buffer)) if flags else {}
             path = client_path(ETC, name, config.get("host"))
             if not (path / "endpoint.json").is_file():
                 raise ValueError("Профиль не установлен")
