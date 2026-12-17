@@ -3,6 +3,8 @@
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -122,6 +124,23 @@ class Provisioning(unittest.TestCase):
             file.symlink_to(client.BASE / "LICENSE")
             with self.assertRaises(ValueError):
                 client.bundle()
+
+    def test_gateway_modules_load_without_a_client_checkout(self):
+        # Isolated Python must be able to import the installed gateway without Qt or client modules.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in gateway_bundle.FILES:
+                if name.endswith(".py") and not name.endswith("/upgrade.py"):
+                    shutil.copyfile(ROOT / name, Path(tmp) / Path(name).name)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-IBS",
+                    "-c",
+                    "import sys; sys.path.insert(0, '.'); import daemon, manage, devices, shield",
+                ],
+                cwd=tmp,
+                check=True,
+            )
 
     def test_rollback_second_write(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -416,10 +435,10 @@ class FirewallOwnership(unittest.TestCase):
 class SplitTunnel(unittest.TestCase):
     @patch("network.run")
     def test_direct_lan_only(self, run):
-        run.return_value.stdout = '[{"dev":"enP7s7","scope":"link"}]'
+        run.return_value.stdout = '[{"dev":"lan0","scope":"link"}]'
         lan = network.direct_lan("192.168.2.0/24")
         rules = network.guard_rules("9.9.9.9", 46404, "1.1.1.1", lan)
-        allow = 'oifname "enP7s7" ip daddr 192.168.2.0/24 accept'
+        allow = 'oifname "lan0" ip daddr 192.168.2.0/24 accept'
         self.assertGreater(rules.index(allow), rules.index("53, 853"))
         self.assertNotIn(allow, network.guard_rules("9.9.9.9", 46404, "1.1.1.1"))
         network.route("1.1.1.1", lan)
