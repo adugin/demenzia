@@ -1,4 +1,5 @@
 """Root-only entry point. Requests are limited to profile IDs and public data."""
+
 import fcntl
 import json
 import os
@@ -93,8 +94,12 @@ def enroll(command, request):
 
 
 def pair_request(data):
-    if (not isinstance(data, dict) or set(data) != {"profile"}
-            or not isinstance(data["profile"], str) or data["profile"] not in PROFILES):
+    if (
+        not isinstance(data, dict)
+        or set(data) != {"profile"}
+        or not isinstance(data["profile"], str)
+        or data["profile"] not in PROFILES
+    ):
         raise ValueError("Выберите протокол")
     name = data["profile"]
     pending = ETC / "client/pending" / name
@@ -105,8 +110,7 @@ def pair_request(data):
         # Only an expired/invalid unused request may be retired here.
         with tempfile.TemporaryDirectory(dir=pending.parent) as tmp:
             cert = profile.identity(Path(tmp), "client")
-            commit_files({pending / key: (Path(tmp) / key).read_bytes()
-                          for key in ("local.pem", "key.pem")})
+            commit_files({pending / key: (Path(tmp) / key).read_bytes() for key in ("local.pem", "key.pem")})
     return {"kind": "request", "profile": name, "cert": cert}
 
 
@@ -136,17 +140,26 @@ def accept_grant(packet):
     # Only a distinct pending identity can replace a prior guest registration.
     peer = check_pin(pending, packet["cert"], profile, "server")
     path.mkdir(parents=True, mode=0o700, exist_ok=True)
-    commit_files({path / "key.pem": (pending / "key.pem").read_bytes(),
-                  path / "local.pem": (pending / "local.pem").read_bytes(),
-                  path / "peer.pem": peer, endpoint: json.dumps(config).encode("ascii")})
+    commit_files(
+        {
+            path / "key.pem": (pending / "key.pem").read_bytes(),
+            path / "local.pem": (pending / "local.pem").read_bytes(),
+            path / "peer.pem": peer,
+            endpoint: json.dumps(config).encode("ascii"),
+        }
+    )
     shutil.rmtree(pending)
     return {}
 
 
 def connect_options(data):
     import policy
-    if (not isinstance(data, dict) or not set(data) <= {"policy", "dns", "host", "apps"}
-            or type(data.get("apps", False)) is not bool):
+
+    if (
+        not isinstance(data, dict)
+        or not set(data) <= {"policy", "dns", "host", "apps"}
+        or type(data.get("apps", False)) is not bool
+    ):
         raise ValueError("Неверные параметры подключения")
     config: dict[str, dict | str | int] = {"policy": policy.validate(data.get("policy", policy.DEFAULT))}
     if data.get("apps"):
@@ -173,6 +186,7 @@ def main(args):
             enroll(action, read_message(sys.stdin.buffer))
         elif action == "devices" and not rest:
             import devices
+
             try:
                 print(json.dumps(devices.control(read_message(sys.stdin.buffer))))
             except (ValueError, RuntimeError) as exc:
@@ -214,8 +228,7 @@ def main(args):
 
 
 def control(action, name):
-    subprocess.run(["/usr/bin/systemctl", action, f"demenzia-client@{name}.service"],
-                   check=True, timeout=100)
+    subprocess.run(["/usr/bin/systemctl", action, f"demenzia-client@{name}.service"], check=True, timeout=100)
 
 
 if __name__ == "__main__":

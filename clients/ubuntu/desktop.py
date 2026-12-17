@@ -1,4 +1,5 @@
 """Linux adapter for the versioned desktop model. All network jobs are asynchronous."""
+
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -34,8 +35,13 @@ def protocol(name, node=None):
     if node and node.get("guest"):
         p = p.guest(node["channels"][name])
     title = p.title.split(" · ")[0]
-    hint = ("ГОСТ 2012-512  ·  TLS 1.2" if p.group == "-" else
-            "Гибридный  ·  TLS 1.3" if name == "p1024" else "Экспериментальный  ·  TLS 1.3")
+    hint = (
+        "ГОСТ 2012-512  ·  TLS 1.2"
+        if p.group == "-"
+        else "Гибридный  ·  TLS 1.3"
+        if name == "p1024"
+        else "Экспериментальный  ·  TLS 1.3"
+    )
     return dict(id=name, title=title, hint=hint, port=p.port, cipher=p.suite)
 
 
@@ -54,18 +60,35 @@ def read_status():
     text = client.local_status()
     lock = network.Firewall(network.GUARD).marker.exists()
     name = text.partition(" · ")[2] if text.startswith("Подключено") else ""
-    state = ("on" if name in PROFILES else "starting" if text.startswith("Подключение")
-             else "stopping" if text.startswith("Отключение") else "locked" if lock
-             else "unknown" if text in ("Статус неизвестен", "Защита не подтверждена")
-             else "error" if "Сбой" in text else "off")
+    state = (
+        "on"
+        if name in PROFILES
+        else "starting"
+        if text.startswith("Подключение")
+        else "stopping"
+        if text.startswith("Отключение")
+        else "locked"
+        if lock
+        else "unknown"
+        if text in ("Статус неизвестен", "Защита не подтверждена")
+        else "error"
+        if "Сбой" in text
+        else "off"
+    )
     stats = dict(time="00:00", rx="0 Б", tx="0 Б")
     if state == "on":
         try:
             for side in ("rx", "tx"):
                 f = Path("/sys/class/net", network.IFACE, "statistics", side + "_bytes")
                 stats[side] = amount(int(f.read_text()))
-            since = network.run("systemctl", "show", f"demenzia-client@{name}.service",
-                                "-p", "ActiveEnterTimestampMonotonic", "--value").stdout
+            since = network.run(
+                "systemctl",
+                "show",
+                f"demenzia-client@{name}.service",
+                "-p",
+                "ActiveEnterTimestampMonotonic",
+                "--value",
+            ).stdout
             elapsed = max(0, int(time.monotonic() - int(since) / 1e6))
             stats["time"] = f"{elapsed // 3600:02d}:{elapsed // 60 % 60:02d}:{elapsed % 60:02d}"
         except (ValueError, OSError, subprocess.SubprocessError):
@@ -114,8 +137,7 @@ class Desktop(QObject):
         self.preview = preview
         self.data = prefs.validate(settings) if settings is not None else prefs.load()
         self.config = QSettings()
-        self.opts = {k: self.config.value(k, v, type=bool) if not preview else v
-                     for k, v in OPTIONS.items()}
+        self.opts = {k: self.config.value(k, v, type=bool) if not preview else v for k, v in OPTIONS.items()}
         self.opts["startup"] = AUTOSTART.is_file()
         self.tray = not preview and QSystemTrayIcon.isSystemTrayAvailable()
         self._catalog = policy.catalog(bundle / "geosite.json.gz")
@@ -157,20 +179,47 @@ class Desktop(QObject):
     def info(self):
         node = prefs.current(self.data)
         names = node.get("profiles", [])
-        servers = [{**s, "display": ("Гостевой доступ" if s.get("guest") else "Собственный VPS")
-                    if self.opts["hideIp"] else s["host"]}
-                   for s in self.data["servers"]]
-        return dict(preview=self.preview, node=node, servers=servers,
-                    protocol=protocol(node["protocol"], node) if node else {},
-                    protocols=[protocol(name, node) for name in names],
-                    available=[protocol(name) for name in PROFILES],
-                    lan=network.lan_config(), routing=self.data["routing"], prefs=self.opts,
-                    geoVersion=self._catalog["version"], shield=self._shield,
-                    domain=self._domain, serverStatus=self._server, access=self._access, transfer=self._transfer,
-                    programs=self._programs, favorites=self._favorites, sockets=self._sockets,
-                    session=self._secret is not None, diagnostic=self._diagnostic, egress=self._egress,
-                    capabilities=dict(tray=self.tray, startup=True, linux=True, manage=bool(node and not node.get("guest")),
-                                      guest=True, apps=True, proxy=False))
+        servers = [
+            {
+                **s,
+                "display": ("Гостевой доступ" if s.get("guest") else "Собственный VPS")
+                if self.opts["hideIp"]
+                else s["host"],
+            }
+            for s in self.data["servers"]
+        ]
+        return dict(
+            preview=self.preview,
+            node=node,
+            servers=servers,
+            protocol=protocol(node["protocol"], node) if node else {},
+            protocols=[protocol(name, node) for name in names],
+            available=[protocol(name) for name in PROFILES],
+            lan=network.lan_config(),
+            routing=self.data["routing"],
+            prefs=self.opts,
+            geoVersion=self._catalog["version"],
+            shield=self._shield,
+            domain=self._domain,
+            serverStatus=self._server,
+            access=self._access,
+            transfer=self._transfer,
+            programs=self._programs,
+            favorites=self._favorites,
+            sockets=self._sockets,
+            session=self._secret is not None,
+            diagnostic=self._diagnostic,
+            egress=self._egress,
+            capabilities=dict(
+                tray=self.tray,
+                startup=True,
+                linux=True,
+                manage=bool(node and not node.get("guest")),
+                guest=True,
+                apps=True,
+                proxy=False,
+            ),
+        )
 
     @property
     def groups(self):
@@ -180,11 +229,24 @@ class Desktop(QObject):
     def live(self):
         view = self._snapshot.copy()
         state = {"connect": "starting", "disconnect": "stopping"}.get(self._job, str(view["state"]))
-        view.update(state=state, connected=state == "on", pending=state in ("starting", "stopping"),
-                    stopping=state == "stopping", busy=self.busy, job=self._job, note=self._note,
-                    text={"off": "VPN отключён", "on": "VPN подключён", "unknown": "Проверка службы",
-                          "locked": "Сеть заблокирована", "starting": "Подключение…",
-                          "stopping": "Отключение…", "error": "Ошибка подключения"}[state])
+        view.update(
+            state=state,
+            connected=state == "on",
+            pending=state in ("starting", "stopping"),
+            stopping=state == "stopping",
+            busy=self.busy,
+            job=self._job,
+            note=self._note,
+            text={
+                "off": "VPN отключён",
+                "on": "VPN подключён",
+                "unknown": "Проверка службы",
+                "locked": "Сеть заблокирована",
+                "starting": "Подключение…",
+                "stopping": "Отключение…",
+                "error": "Ошибка подключения",
+            }[state],
+        )
         return view
 
     # Preserve the getter types for Python and expose Qt's named metatypes to QML.
@@ -220,6 +282,7 @@ class Desktop(QObject):
             return
         self._reading = True
         generation = self._generation
+
         def read():
             try:
                 snapshot = read_status()
@@ -227,6 +290,7 @@ class Desktop(QObject):
                 snapshot = dict(self._snapshot, state="unknown")
             if not self._closing:
                 self._status.emit((generation, snapshot))
+
         self._pool.submit(read)
 
     @Slot(object)
@@ -255,6 +319,7 @@ class Desktop(QObject):
     def submit(self, job, label, task, done):
         self._job = job
         self._set_note(label)
+
         def work():
             try:
                 result, problem = task(), ""
@@ -262,6 +327,7 @@ class Desktop(QObject):
                 result, problem = None, user_error(exc)
             if not self._closing:
                 self._result.emit((done, result, problem))
+
         self._pool.submit(work)
 
     @Slot(object)
@@ -301,7 +367,9 @@ class Desktop(QObject):
         data = prefs.validate(data)
         if not self.preview:
             prefs.save(data)
-        if data["current"] != self.data["current"] or prefs.current(data).get("guest") != prefs.current(self.data).get("guest"):
+        if data["current"] != self.data["current"] or prefs.current(data).get("guest") != prefs.current(
+            self.data
+        ).get("guest"):
             self._shield = self._server = self._domain = self._access = {}
             self._packet = self._transfer = {}
             self.clearSession()
@@ -328,16 +396,20 @@ class Desktop(QObject):
             data = dict(host=node["host"], dns=node["dns"], policy=self.data["routing"])
             if self.opts["apps"]:
                 data["apps"] = True
+
         def change():
             if data and data.get("apps"):
                 applications.prepare()
             client.admin(action, *args, data=data)
             return read_status()
+
         self._generation += 1
+
         def changed(snapshot):
             self._update(snapshot)
             if exit_after and snapshot["state"] == "off" and not snapshot["locked"]:
                 self.navigate.emit("Exit")
+
         self.submit(action, label, change, changed)
 
     @Slot("QVariantMap", result=bool)
@@ -359,11 +431,31 @@ class Desktop(QObject):
         try:
             if self.busy:
                 raise ValueError("Дождитесь завершения текущей операции")
-            if self.preview and action not in {"protocol", "server", "setting", "routing", "importRules",
-                                               "edit", "programs", "favorite"}:
+            if self.preview and action not in {
+                "protocol",
+                "server",
+                "setting",
+                "routing",
+                "importRules",
+                "edit",
+                "programs",
+                "favorite",
+            }:
                 raise ValueError("В режиме просмотра службы и файлы не изменяются")
-            if self.live["locked"] and action in {"protocol", "server", "provision", "remote", "edit",
-                                                 "forget", "routing", "restore", "shield", "devices", "pair", "accept"}:
+            if self.live["locked"] and action in {
+                "protocol",
+                "server",
+                "provision",
+                "remote",
+                "edit",
+                "forget",
+                "routing",
+                "restore",
+                "shield",
+                "devices",
+                "pair",
+                "accept",
+            }:
                 raise ValueError("Сначала отключите VPN на главном экране")
             self._run(action, options, prefs.current(self.data))
         except Exception as exc:
@@ -385,8 +477,13 @@ class Desktop(QObject):
             value = options["value"]
             if name == "startup" and not self.preview:
                 if value:
-                    prefs.write(AUTOSTART, (b"[Desktop Entry]\nType=Application\nName=DemenziaVPN\n"
-                                           b"Exec=/usr/local/bin/demenzia --autostart\nTerminal=false\n"))
+                    prefs.write(
+                        AUTOSTART,
+                        (
+                            b"[Desktop Entry]\nType=Application\nName=DemenziaVPN\n"
+                            b"Exec=/usr/local/bin/demenzia --autostart\nTerminal=false\n"
+                        ),
+                    )
                 else:
                     AUTOSTART.unlink(missing_ok=True)
             elif not self.preview:
@@ -398,41 +495,61 @@ class Desktop(QObject):
         elif action == "edit":
             updated = {**node, "name": options["name"].strip()}
             if not node.get("guest"):
-                updated.update(dns=public_ip(options["dns"].strip()), user=options["user"].strip(),
-                               port=int(options["port"]))
+                updated.update(
+                    dns=public_ip(options["dns"].strip()),
+                    user=options["user"].strip(),
+                    port=int(options["port"]),
+                )
             self.save(prefs.upsert(self.data, updated))
             self.clearSession()
             self.message.emit("Настройки сервера сохранены", False)
             self.navigate.emit("Back")
         elif action == "forget":
             remaining = [row for row in self.data["servers"] if row["host"] != node["host"]]
-            self.save({**self.data, "servers": remaining, "current": remaining[0]["host"] if remaining else ""})
+            self.save(
+                {**self.data, "servers": remaining, "current": remaining[0]["host"] if remaining else ""}
+            )
             self.navigate.emit("Home")
             self.message.emit("Запись удалена с устройства. Службы VPS и ключи сохранены", False)
         elif action == "routing":
             self.saveRoutes(options)
         elif action == "exportRules":
             selection = policy.validate(options["routing"])
-            prefs.write(file_path(options["url"]), json.dumps(selection, ensure_ascii=False, indent=2).encode())
+            prefs.write(
+                file_path(options["url"]), json.dumps(selection, ensure_ascii=False, indent=2).encode()
+            )
             self.message.emit("Правила сохранены в JSON", False)
         elif action == "exportCode":
             from share import as_png, encode_routes
+
             prefs.write(file_path(options["url"]), as_png(encode_routes(self.data["routing"]["rules"])))
             self.message.emit("QR-код сохранён", False)
         elif action in ("backup", "restore"):
             path = file_path(options["url"])
             secret = options["password"]
             if action == "backup":
-                self.submit("backup", "Шифрование настроек", lambda: prefs.write(path, prefs.protect(self.data, secret)),
-                            lambda _: self.message.emit("Зашифрованная копия сохранена", False))
+                self.submit(
+                    "backup",
+                    "Шифрование настроек",
+                    lambda: prefs.write(path, prefs.protect(self.data, secret)),
+                    lambda _: self.message.emit("Зашифрованная копия сохранена", False),
+                )
             else:
+
                 def restored(data):
                     policy.Matcher(policy.split(data["routing"])[1], self._catalog["groups"])
                     self.save(data)
                     self.navigate.emit("Home")
-                    self.message.emit("Настройки восстановлены. Для новых устройств нужен доступ к серверу", False)
-                self.submit("restore", "Проверка резервной копии",
-                            lambda: prefs.unprotect(prefs.read_limited(path), secret), restored)
+                    self.message.emit(
+                        "Настройки восстановлены. Для новых устройств нужен доступ к серверу", False
+                    )
+
+                self.submit(
+                    "restore",
+                    "Проверка резервной копии",
+                    lambda: prefs.unprotect(prefs.read_limited(path), secret),
+                    restored,
+                )
         elif action == "provision":
             return self.provision(options)
         elif action in ("pair", "accept", "importAccess", "exportAccess", "copyAccess"):
@@ -443,19 +560,26 @@ class Desktop(QObject):
             if not QDesktopServices.openUrl(QUrl(LINKS[options["id"]])):
                 raise RuntimeError("Не удалось открыть браузер")
         elif action == "diagnose":
-            self.submit(action, "Проверка служб", self.diagnose,
-                        lambda text: setattr(self, "_diagnostic", text))
+            self.submit(
+                action, "Проверка служб", self.diagnose, lambda text: setattr(self, "_diagnostic", text)
+            )
         elif action == "egress":
             self.clearEgress()
             if self.live["state"] not in ("off", "on"):
                 raise ValueError("Дождитесь готовности сети")
             state = self.live["state"]
             profile = self.live["protocol"]
+
             def checked(address):
                 if (state, profile) != (self.live["state"], self.live["protocol"]):
                     raise ValueError("Состояние изменилось. Повторите проверку")
-                self._egress = dict(address=address, time=time.strftime("%H:%M:%S"),
-                                    matches=address == node.get("host"), connected=state == "on")
+                self._egress = dict(
+                    address=address,
+                    time=time.strftime("%H:%M:%S"),
+                    matches=address == node.get("host"),
+                    connected=state == "on",
+                )
+
             self.submit(action, "Проверяю выход через api.ipify.org", client.check_egress, checked)
         else:
             raise ValueError("Действие недоступно")
@@ -474,14 +598,22 @@ class Desktop(QObject):
     def application(self, action, options):
         if action == "programs":
             if not self.preview:
-                self.submit(action, "Читаю список приложений", applications.catalog,
-                            lambda items: setattr(self, "_programs", items))
+                self.submit(
+                    action,
+                    "Читаю список приложений",
+                    applications.catalog,
+                    lambda items: setattr(self, "_programs", items),
+                )
             return
         if action == "sockets":
             if not self.live.get("appRouting"):
                 raise ValueError("Исключения не активны в этом сеансе")
-            self.submit(action, "Проверяю сокеты", applications.count_sockets,
-                        lambda count: setattr(self, "_sockets", count))
+            self.submit(
+                action,
+                "Проверяю сокеты",
+                applications.count_sockets,
+                lambda count: setattr(self, "_sockets", count),
+            )
             return
         key = options["id"]
         if not any(p["id"] == key and not p["reason"] for p in self._programs):
@@ -499,37 +631,56 @@ class Desktop(QObject):
             raise ValueError("Сначала включите исключения и подключите VPN")
         profile = self.live["protocol"]
         self._sockets = -1
-        self.submit(action, "Запускаю в отдельной группе", lambda: applications.launch(key, profile),
-                    lambda _: self.message.emit("Запрос на запуск передан. Проверьте соединения группы", False))
+        self.submit(
+            action,
+            "Запускаю в отдельной группе",
+            lambda: applications.launch(key, profile),
+            lambda _: self.message.emit("Запрос на запуск передан. Проверьте соединения группы", False),
+        )
 
     def transfer(self, packet, outgoing):
         from share import image_url
+
         raw = pairing.encode(packet)
-        details = dict(outgoing=outgoing, kind=packet["kind"], title=protocol(packet["profile"])["title"],
-                       fingerprint=pairing.fingerprint(packet), code=image_url(raw) if outgoing else "")
+        details = dict(
+            outgoing=outgoing,
+            kind=packet["kind"],
+            title=protocol(packet["profile"])["title"],
+            fingerprint=pairing.fingerprint(packet),
+            code=image_url(raw) if outgoing else "",
+        )
         if packet["kind"] == "grant":
             previous = next((s for s in self.data["servers"] if s["host"] == packet["host"]), {})
-            details.update(host=packet["host"], port=46400 + packet["channel"],
-                           replaces=packet["profile"] in previous.get("channels", {}))
+            details.update(
+                host=packet["host"],
+                port=46400 + packet["channel"],
+                replaces=packet["profile"] in previous.get("channels", {}),
+            )
         self._packet, self._transfer = packet, details
         self.changed.emit()
 
     def access(self, action, options):
         import share
+
         if action == "pair":
             name = options["profile"]
             if name not in PROFILES:
                 raise ValueError("Выберите протокол")
-            self.submit("pair", "Готовлю ключ на устройстве",
-                        lambda: client.admin("pair", data={"profile": name}),
-                        lambda packet: self.transfer(pairing.validate(packet, "request"), True))
+            self.submit(
+                "pair",
+                "Готовлю ключ на устройстве",
+                lambda: client.admin("pair", data={"profile": name}),
+                lambda packet: self.transfer(pairing.validate(packet, "request"), True),
+            )
         elif action == "importAccess":
             self.clearTransfer()
             if options.get("url"):
                 path = file_path(options["url"])
-                raw = (pairing.PREFIX + share.read_png(path, pairing.PREFIX)
-                       if path.suffix.lower() in (".png", ".jpg", ".jpeg")
-                       else prefs.read_limited(path, pairing.LIMIT))
+                raw = (
+                    pairing.PREFIX + share.read_png(path, pairing.PREFIX)
+                    if path.suffix.lower() in (".png", ".jpg", ".jpeg")
+                    else prefs.read_limited(path, pairing.LIMIT)
+                )
             else:
                 text = QGuiApplication.clipboard().text().strip()
                 if len(text) > pairing.LIMIT:
@@ -537,9 +688,14 @@ class Desktop(QObject):
                 raw = text.encode("utf-8")
             packet = pairing.decode(raw)
             if packet["kind"] != options["kind"]:
-                raise ValueError("Нужен запрос устройства" if options["kind"] == "request"
-                                 else "Нужен ответ владельца сервера")
-            if packet["kind"] == "request" and packet["profile"] not in prefs.current(self.data).get("profiles", []):
+                raise ValueError(
+                    "Нужен запрос устройства"
+                    if options["kind"] == "request"
+                    else "Нужен ответ владельца сервера"
+                )
+            if packet["kind"] == "request" and packet["profile"] not in prefs.current(self.data).get(
+                "profiles", []
+            ):
                 raise ValueError("Добавьте запрошенный протокол на VPS")
             self.transfer(packet, False)
         elif action == "accept":
@@ -547,13 +703,16 @@ class Desktop(QObject):
                 raise ValueError("Сначала сверьте отпечаток")
             grant = pairing.validate(self._packet, "grant")
             updated = prefs.as_guest(self.data, grant, options["name"])
+
             def accepted(_):
                 self.save(updated)
                 self.clearTransfer()
                 self.navigate.emit("Home")
                 self.message.emit("Гостевой профиль добавлен. Теперь можно подключиться", False)
-            self.submit("accept", "Закрепляю сертификат сервера",
-                        lambda: client.admin("accept", data=grant), accepted)
+
+            self.submit(
+                "accept", "Закрепляю сертификат сервера", lambda: client.admin("accept", data=grant), accepted
+            )
         else:
             if not self._transfer.get("outgoing"):
                 raise ValueError("Сначала создайте код")
@@ -569,6 +728,7 @@ class Desktop(QObject):
     @Slot(result=str)
     def routeCode(self):
         from share import image_url, encode_routes
+
         try:
             return image_url(encode_routes(self.data["routing"]["rules"]))
         except Exception as exc:
@@ -581,6 +741,7 @@ class Desktop(QObject):
             path = file_path(url)
             if path.suffix.lower() in (".jpg", ".png", ".jpeg"):
                 from share import read_routes
+
                 return read_routes(path)
             return policy.parse_list(prefs.read_limited(path, 1048576).decode("utf-8-sig"))
         except Exception as exc:
@@ -613,19 +774,37 @@ class Desktop(QObject):
         if previous.get("guest"):
             raise ValueError("Уже есть гостевой профиль этого сервера")
         all_names = [n for n in PROFILES if n in names or n in previous.get("profiles", [])]
-        proposed = dict(host=host, user=user, port=port, dns=public_ip(options["dns"].strip()),
-                        profiles=all_names, protocol=previous.get("protocol", names[0]),
-                        name=options["name"].strip() or "Личный сервер")
+        proposed = dict(
+            host=host,
+            user=user,
+            port=port,
+            dns=public_ip(options["dns"].strip()),
+            profiles=all_names,
+            protocol=previous.get("protocol", names[0]),
+            name=options["name"].strip() or "Личный сервер",
+        )
         updated = prefs.upsert(self.data, proposed)
+
         def install():
-            client.provision(host, user, port, proposed["dns"], names, progress=self._progress.emit,
-                             password=options["password"], confirm=self.confirm,
-                             start=True, shield=options["shield"])
+            client.provision(
+                host,
+                user,
+                port,
+                proposed["dns"],
+                names,
+                progress=self._progress.emit,
+                password=options["password"],
+                confirm=self.confirm,
+                start=True,
+                shield=options["shield"],
+            )
             return updated
+
         def installed(result):
             self.save(result)
             self.navigate.emit("Home")
             self.message.emit("Сервер настроен, вход по SSH проверен", False)
+
         self.submit("provision", "Проверка доступа к серверу", install, installed)
 
     def remote(self, action, options, node):
@@ -661,8 +840,9 @@ class Desktop(QObject):
             if action == "remote":
                 self._server = data
             elif action == "devices":
-                self._access = {"devices": [dict(row, title=protocol(row["profile"])["title"])
-                                            for row in data["devices"]]}
+                self._access = {
+                    "devices": [dict(row, title=protocol(row["profile"])["title"]) for row in data["devices"]]
+                }
                 if data.get("grant"):
                     self.transfer(data["grant"], True)
                 elif operation != "list":
@@ -681,7 +861,8 @@ class Desktop(QObject):
         rows = []
         for title, args in [
             ("Системный DNS", ("systemctl", "is-active", "systemd-resolved.service")),
-            ("Туннель", ("ip", "-brief", "link", "show", "dev", network.IFACE))]:
+            ("Туннель", ("ip", "-brief", "link", "show", "dev", network.IFACE)),
+        ]:
             result = network.run(*args, check=False)
             rows.append(title + "  ·  " + ("активен" if not result.returncode else "неактивен"))
         lan = network.direct_lan(network.lan_config())
@@ -689,7 +870,8 @@ class Desktop(QObject):
             rows.append(f"Исключение  ·  {lan[0]} через {lan[1]}")
         rows.append("GeoSite  ·  " + self._catalog["version"])
         for name, p in PROFILES.items():
-            state = network.run("systemctl", "is-active", f"demenzia-client@{name}.service",
-                                check=False).stdout.strip()
+            state = network.run(
+                "systemctl", "is-active", f"demenzia-client@{name}.service", check=False
+            ).stdout.strip()
             rows.append(p.title.split(" · ")[0] + "  ·  " + state)
         return "\n".join(rows + [""] + self._events)

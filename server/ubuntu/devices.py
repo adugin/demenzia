@@ -1,4 +1,5 @@
 """Manage a bounded set of public client pins behind the administrative SSH session."""
+
 import errno
 import json
 from pathlib import Path
@@ -20,8 +21,15 @@ def timer(device):
 
 
 def call(*args, check=True):
-    return subprocess.run(args, check=check, timeout=100, stdin=subprocess.DEVNULL,
-                          text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return subprocess.run(
+        args,
+        check=check,
+        timeout=100,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
 
 
 def active(name):
@@ -68,8 +76,9 @@ def records(root) -> dict[str, Device]:
             device = pairing.device_id(link["id"])
             if device in rows or link["profile"] not in PROFILES:
                 raise ValueError("Повреждён реестр устройств")
-            rows[device] = Device(id=device, profile=link["profile"], channel=channel,
-                                  name=pairing.label(link["name"]))
+            rows[device] = Device(
+                id=device, profile=link["profile"], channel=channel, name=pairing.label(link["name"])
+            )
     return rows
 
 
@@ -123,8 +132,15 @@ def start(row, port):
         raise ValueError("Предыдущая проверка ещё выполняется. Дождитесь отката")
     if active(service):
         return False
-    call("/usr/bin/systemd-run", "--on-active=5min", "--collect", "--unit=" + rollback,
-         "/usr/bin/systemctl", "stop", service)
+    call(
+        "/usr/bin/systemd-run",
+        "--on-active=5min",
+        "--collect",
+        "--unit=" + rollback,
+        "/usr/bin/systemctl",
+        "stop",
+        service,
+    )
     try:
         call("/usr/bin/systemctl", "start", service)
     except Exception:
@@ -139,8 +155,7 @@ def control(data):
         raise ValueError("Ожидается установленный сервер")
     action = data.get("action")
     if action == "list" and len(data) == 1:
-        return {"devices": [dict(row, active=active(unit(row["channel"])))
-                            for row in records(root).values()]}
+        return {"devices": [dict(row, active=active(unit(row["channel"]))) for row in records(root).values()]}
     if action == "issue" and set(data) == {"action", "request", "name", "port"}:
         row = issue(root, data["request"], data["name"], data["port"])
     else:

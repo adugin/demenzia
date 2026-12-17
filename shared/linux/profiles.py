@@ -1,4 +1,5 @@
 """Shared profile registry and unprivileged TLS worker launcher."""
+
 import errno
 import fcntl
 import ipaddress
@@ -25,6 +26,7 @@ def guest_name(channel):
 
 class Worker:
     """Own the process and its private supervisor channel together."""
+
     def __init__(self, process, channel, transport):
         self.process = process
         self.channel = channel
@@ -95,9 +97,12 @@ class Profile:
 
     @property
     def env(self):
-        return {"PATH": SAFE_PATH, "LD_LIBRARY_PATH": str(BASE / "lib"),
-                "OPENSSL_ENGINES": str(BASE / "lib/engines-3"),
-                "OPENSSL_CONF": str(BASE / ("gost.cnf" if self.group == "-" else "pq.cnf"))}
+        return {
+            "PATH": SAFE_PATH,
+            "LD_LIBRARY_PATH": str(BASE / "lib"),
+            "OPENSSL_ENGINES": str(BASE / "lib/engines-3"),
+            "OPENSSL_CONF": str(BASE / ("gost.cnf" if self.group == "-" else "pq.cnf")),
+        }
 
     def identity(self, path, role):
         """Generate the key only at its owner. Return public PEM."""
@@ -106,17 +111,32 @@ class Profile:
         if key.exists() != cert.exists():
             raise RuntimeError("Неполная пара ключа и сертификата")
         if not key.exists():
-            args = (["gost2012_512", "-pkeyopt", "paramset:A"] if self.group == "-"
-                    else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"])
+            args = (
+                ["gost2012_512", "-pkeyopt", "paramset:A"]
+                if self.group == "-"
+                else ["EC", "-pkeyopt", "ec_paramgen_curve:secp384r1"]
+            )
             with tempfile.TemporaryDirectory(dir=path) as tmp:
                 private, public = Path(tmp) / key.name, Path(tmp) / cert.name
                 self.openssl("genpkey", "-algorithm", *args, "-out", private)
-                self.openssl("req", "-new", "-x509", "-key", private, "-days", "365",
-                             *([] if self.group == "-" else ["-sha384"]),
-                             "-subj", f"/CN=DemenziaVPN-{role}-{self.slot}",
-                             "-addext", "basicConstraints=critical,CA:FALSE",
-                             "-addext", "extendedKeyUsage=" + role + "Auth",
-                             "-out", public)
+                self.openssl(
+                    "req",
+                    "-new",
+                    "-x509",
+                    "-key",
+                    private,
+                    "-days",
+                    "365",
+                    *([] if self.group == "-" else ["-sha384"]),
+                    "-subj",
+                    f"/CN=DemenziaVPN-{role}-{self.slot}",
+                    "-addext",
+                    "basicConstraints=critical,CA:FALSE",
+                    "-addext",
+                    "extendedKeyUsage=" + role + "Auth",
+                    "-out",
+                    public,
+                )
                 self.validate_cert(public.read_text(encoding="ascii"), role)
                 private.replace(key)
                 public.replace(cert)
@@ -135,8 +155,10 @@ class Profile:
         cert = self.credential(path / "local.pem")
         pem = cert.read_text(encoding="ascii")
         self.validate_cert(pem, role)
-        if not hmac.compare_digest(self.openssl("pkey", "-in", key, "-pubout"),
-                                   self.openssl("x509", "-in", cert, "-pubkey", "-noout")):
+        if not hmac.compare_digest(
+            self.openssl("pkey", "-in", key, "-pubout"),
+            self.openssl("x509", "-in", cert, "-pubkey", "-noout"),
+        ):
             raise ValueError("Закрытый ключ не соответствует сертификату")
         return pem
 
@@ -149,16 +171,28 @@ class Profile:
     def validate_cert(self, pem, role):
         kind = "gost" if self.group == "-" else "hybrid"
         drop = os.geteuid() == 0
-        result = subprocess.run([BASE / "bin/demenzia-certcheck", kind, role, str(self.slot)],
-                                env=self.env, input=pem.encode("ascii"), timeout=10,
-                                cwd="/", user="demenzia" if drop else None,
-                                group="demenzia" if drop else None, extra_groups=[] if drop else None)
+        result = subprocess.run(
+            [BASE / "bin/demenzia-certcheck", kind, role, str(self.slot)],
+            env=self.env,
+            input=pem.encode("ascii"),
+            timeout=10,
+            cwd="/",
+            user="demenzia" if drop else None,
+            group="demenzia" if drop else None,
+            extra_groups=[] if drop else None,
+        )
         if result.returncode:
             raise ValueError(f"Проверьте срок, роль и параметры сертификата для {self.title}")
 
     def openssl(self, *args):
-        return subprocess.run([BASE / "bin/openssl", *args], env=self.env, timeout=20,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True).stdout
+        return subprocess.run(
+            [BASE / "bin/openssl", *args],
+            env=self.env,
+            timeout=20,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            check=True,
+        ).stdout
 
     def spawn(self, role, sock, path):
         sock.setblocking(True)
@@ -168,19 +202,35 @@ class Profile:
             with os.fdopen(fd, "wb", closefd=False) as stream:
                 write_credentials(stream, (path / "local.pem", path / "key.pem", path / "peer.pem"))
             os.lseek(fd, 0, os.SEEK_SET)
-            fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
-                        fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+            fcntl.fcntl(
+                fd,
+                fcntl.F_ADD_SEALS,
+                fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL,
+            )
             parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
             transport = None
             try:
                 with child:
                     transport = sock.dup()
                     process = subprocess.Popen(
-                        [BASE / "bin/demenzia-transport", role, str(sock.fileno()),
-                         str(fd), self.client, self.suite, self.group],
-                        env=self.env, cwd="/", pass_fds=(sock.fileno(), fd),
-                        user="demenzia", group="demenzia", extra_groups=[],
-                        stdin=child.fileno(), stdout=subprocess.DEVNULL)
+                        [
+                            BASE / "bin/demenzia-transport",
+                            role,
+                            str(sock.fileno()),
+                            str(fd),
+                            self.client,
+                            self.suite,
+                            self.group,
+                        ],
+                        env=self.env,
+                        cwd="/",
+                        pass_fds=(sock.fileno(), fd),
+                        user="demenzia",
+                        group="demenzia",
+                        extra_groups=[],
+                        stdin=child.fileno(),
+                        stdout=subprocess.DEVNULL,
+                    )
                 return Worker(process, parent, transport)
             except BaseException:
                 if transport is not None:

@@ -6,8 +6,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = [path for folder in ("clients", "server", "shared", "scripts", "tests")
-           for path in (ROOT / folder).rglob("*.py")]
+SOURCES = [
+    path
+    for folder in ("clients", "server", "shared", "scripts", "tests")
+    for path in (ROOT / folder).rglob("*.py")
+]
 
 
 def test_python_sources_parse():

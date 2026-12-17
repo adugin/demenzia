@@ -17,10 +17,17 @@ def test_gateway_from_checkout_omits_machine_and_client_files():
         assert {"server/ubuntu/bootstrap.sh", "scripts/compile.sh", "server/ubuntu/upgrade.py"} <= paths
         for member in archive:
             assert member.isfile()
-            assert member.name == "LICENSE" or member.name.startswith(("scripts/", "shared/", "server/ubuntu/"))
+            assert member.name == "LICENSE" or member.name.startswith(
+                ("scripts/", "shared/", "server/ubuntu/")
+            )
             assert not set(member.name.split("/")) & {"", ".", "..", "build", ".env"}
             assert member.name == "LICENSE" or Path(member.name).suffix in {
-                ".c", ".cnf", ".h", ".py", ".service", ".sh"
+                ".c",
+                ".cnf",
+                ".h",
+                ".py",
+                ".service",
+                ".sh",
             }
 
 

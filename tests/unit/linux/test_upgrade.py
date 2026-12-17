@@ -1,4 +1,5 @@
 """Test upgrade and timer races with temporary files and an in-memory service manager."""
+
 from contextlib import contextmanager
 from pathlib import Path
 import tempfile
@@ -28,8 +29,14 @@ class Update(unittest.TestCase):
         self.busy, self.broken = False, False
         self.events = []
         refs = tuple(u.digest(self.root / n) for n in u.FILES[:4])
-        mocks = patch.multiple(u, ROOT=self.root, DATA=self.data, UNITS=ROOT / "server/ubuntu",
-                               PREVIOUS=(refs,), call=self.simulate)
+        mocks = patch.multiple(
+            u,
+            ROOT=self.root,
+            DATA=self.data,
+            UNITS=ROOT / "server/ubuntu",
+            PREVIOUS=(refs,),
+            call=self.simulate,
+        )
         mocks.start()
         self.addCleanup(mocks.stop)
 
@@ -73,10 +80,13 @@ class Update(unittest.TestCase):
         self.assertEqual(self.running, self.initial)
         self.assertFalse((self.data / "pending.json").exists())
         for name in u.FILES:
-            self.assertEqual((self.root / name).read_bytes(), (ROOT / ("server/ubuntu" if name == "devices.py" else "shared/linux") / name).read_bytes())
+            self.assertEqual(
+                (self.root / name).read_bytes(),
+                (ROOT / ("server/ubuntu" if name == "devices.py" else "shared/linux") / name).read_bytes(),
+            )
         before = self.events[:]
         u.migrate(self.token)
-        self.assertEqual(self.events[len(before):], [("/usr/sbin/sshd", "-t")])
+        self.assertEqual(self.events[len(before) :], [("/usr/sbin/sshd", "-t")])
 
     def test_delayed_confirmation_cannot_override_rollback(self):
         u.migrate(self.token)
@@ -125,8 +135,11 @@ class Update(unittest.TestCase):
                     raise OSError("no new SSH session")
                 yield second
 
-            with patch.object(client, "inspect_gateway", side_effect=[active, {**active, "devices": True}]), \
-                 patch.object(client, "session", login), patch.object(client, "bundle", return_value=b"bundle"):
+            with (
+                patch.object(client, "inspect_gateway", side_effect=[active, {**active, "devices": True}]),
+                patch.object(client, "session", login),
+                patch.object(client, "bundle", return_value=b"bundle"),
+            ):
                 if fail:
                     with self.assertRaises(RuntimeError):
                         client.upgrade_gateway(first, args)

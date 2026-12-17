@@ -1,4 +1,5 @@
 """Offscreen interaction tests using the built Qt bundle and isolated fixture data."""
+
 import os
 from pathlib import Path
 import ssl
@@ -19,8 +20,15 @@ import share
 from PySide6.QtCore import QMetaObject, Qt, QPointF, QUrl, qInstallMessageHandler
 from PySide6.QtTest import QTest
 
-node = dict(name="Домашний сервер", host="8.8.8.8", dns="1.1.1.1", user="root", port=22,
-            protocol="kuz", profiles=["kuz", "magma", "p1024", "x768"])
+node = dict(
+    name="Домашний сервер",
+    host="8.8.8.8",
+    dns="1.1.1.1",
+    user="root",
+    port=22,
+    protocol="kuz",
+    profiles=["kuz", "magma", "p1024", "x768"],
+)
 sample = dict(version=1, servers=[node], current=node["host"], routing={"mode": "all", "rules": []})
 offline = dict(state="off", locked=False, protocol="", time="00:00", rx="0 Б", tx="0 Б")
 errors = []
@@ -77,7 +85,7 @@ class DesktopTests(unittest.TestCase):
     def click(self, name):
         control = self.item(name)
         self.assertTrue(control.isVisible() and control.isEnabled(), name)
-        pos = control.mapToScene(QPointF(control.width()/2, control.height()/2)).toPoint()
+        pos = control.mapToScene(QPointF(control.width() / 2, control.height() / 2)).toPoint()
         self.assertTrue(self.window.contentItem().contains(QPointF(pos)), (name, pos))
         QTest.mouseClick(self.window, Qt.LeftButton, Qt.NoModifier, pos)
         QTest.qWait(230)
@@ -96,7 +104,18 @@ class DesktopTests(unittest.TestCase):
                 self.click("tab" + str(i))
                 self.assertTrue(self.item(title).isVisible())
                 self.assertFalse(self.window.grabWindow().isNull())
-            for page in ["Setup", "Server", "Share", "Backup", "Diagnostics", "Connection", "About", "Pair", "Devices", "Applications"]:
+            for page in [
+                "Setup",
+                "Server",
+                "Share",
+                "Backup",
+                "Diagnostics",
+                "Connection",
+                "About",
+                "Pair",
+                "Devices",
+                "Applications",
+            ]:
                 self.api.navigate.emit(page)
                 QTest.qWait(200)
                 self.assertEqual(self.item("stack").property("depth"), 2, page)
@@ -127,8 +146,16 @@ class DesktopTests(unittest.TestCase):
             status.return_value = {**offline, "state": "on", "locked": True, "protocol": "magma"}
             self.api.preview = False
             self.click("powerDial")
-            admin.assert_called_once_with("connect", "magma", "--options",
-                data={"host": "8.8.8.8", "dns": "1.1.1.1", "policy": {"mode": "exclude", "rules": ["*.ipify.org"]}})
+            admin.assert_called_once_with(
+                "connect",
+                "magma",
+                "--options",
+                data={
+                    "host": "8.8.8.8",
+                    "dns": "1.1.1.1",
+                    "policy": {"mode": "exclude", "rules": ["*.ipify.org"]},
+                },
+            )
             data = admin.call_args.kwargs["data"]
             self.assertEqual(manage.connect_options(data), data)
             self.assertTrue(self.api.live["connected"])
@@ -144,22 +171,33 @@ class DesktopTests(unittest.TestCase):
         # disposable certificates in certificates.py and paired_transport.py.
         cert = ssl.DER_cert_to_PEM_cert(os.urandom(780))
         request = dict(kind="request", profile="kuz", cert=cert)
-        grant = dict(kind="grant", profile="kuz", cert=ssl.DER_cert_to_PEM_cert(os.urandom(810)),
-                     id=pairing.certificate_id(cert), channel=20, host="9.9.9.9", dns="1.1.1.1")
+        grant = dict(
+            kind="grant",
+            profile="kuz",
+            cert=ssl.DER_cert_to_PEM_cert(os.urandom(810)),
+            id=pairing.certificate_id(cert),
+            channel=20,
+            host="9.9.9.9",
+            dns="1.1.1.1",
+        )
         self.api.navigate.emit("Share")
         QTest.qWait(250)
         self.click("pairDevice")
         self.api.preview = False
-        with patch("desktop.client.admin", return_value=request) as admin, \
-             patch("desktop.prefs.save") as save, tempfile.TemporaryDirectory() as tmp:
+        with (
+            patch("desktop.client.admin", return_value=request) as admin,
+            patch("desktop.prefs.save") as save,
+            tempfile.TemporaryDirectory() as tmp,
+        ):
             self.click("pairRequest")
             admin.assert_called_once_with("pair", data={"profile": "kuz"})
             self.assertEqual(self.api.info["transfer"]["fingerprint"], pairing.fingerprint(request))
             path = Path(tmp) / "request.png"
             url = QUrl.fromLocalFile(str(path)).toString()
             self.api.run("exportAccess", {"url": url})
-            self.assertEqual(share.read_png(path, pairing.PREFIX),
-                             pairing.encode(request)[len(pairing.PREFIX):])
+            self.assertEqual(
+                share.read_png(path, pairing.PREFIX), pairing.encode(request)[len(pairing.PREFIX) :]
+            )
             self.click("clearTransfer")
             self.api.run("importAccess", dict(url=url, kind="grant"))
             self.assertFalse(self.api.info["transfer"])
@@ -207,8 +245,10 @@ class DesktopTests(unittest.TestCase):
         self.api._access = {}
 
     def test_application_shortcut_and_guard(self):
-        self.api._programs = [dict(id="fixture.desktop", name="Fixture", reason=""),
-                              dict(id="deny.desktop", name="D-Bus", reason="D-Bus")]
+        self.api._programs = [
+            dict(id="fixture.desktop", name="Fixture", reason=""),
+            dict(id="deny.desktop", name="D-Bus", reason="D-Bus"),
+        ]
         self.click("tab3")
         self.click("appLauncher")
         self.click("toggleAppRoutes")
@@ -219,9 +259,13 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(self.item("pin-deny.desktop").isEnabled())
         self.api.preview = False
         connected = {**offline, "state": "on", "protocol": "kuz", "locked": True, "appRouting": True}
-        with patch("desktop.client.admin") as admin, patch("desktop.read_status", return_value=connected), \
-             patch("desktop.applications.prepare") as prepare, patch("desktop.applications.launch") as launch, \
-             patch("desktop.applications.count_sockets", return_value=3):
+        with (
+            patch("desktop.client.admin") as admin,
+            patch("desktop.read_status", return_value=connected),
+            patch("desktop.applications.prepare") as prepare,
+            patch("desktop.applications.launch") as launch,
+            patch("desktop.applications.count_sockets", return_value=3),
+        ):
             self.api.run("toggle", {})
             for _ in range(40):
                 QTest.qWait(25)
@@ -260,8 +304,12 @@ class DesktopTests(unittest.TestCase):
 
     def test_filter_editor_uses_server_data(self):
         self.click("tab2")
-        self.api._shield = dict(enabled=True, allow=["safe.example"], block=["ad.example"],
-                                sources=[dict(id=34, name="HaGeZi Normal", enabled=True, count=12, updated="")])
+        self.api._shield = dict(
+            enabled=True,
+            allow=["safe.example"],
+            block=["ad.example"],
+            sources=[dict(id=34, name="HaGeZi Normal", enabled=True, count=12, updated="")],
+        )
         self.api.changed.emit()
         self.api.filterUpdated.emit()
         QTest.qWait(100)

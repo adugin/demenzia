@@ -1,4 +1,5 @@
 """Portable settings with no SSH password, OS-specific switches or key material."""
+
 import json
 import os
 from pathlib import Path
@@ -30,8 +31,11 @@ def validate(data):
             raise ValueError("Введите название сервера")
         if node.get("guest"):
             mapping = node["channels"]
-            if (set(mapping) != set(node["profiles"]) or len(set(mapping.values())) != len(mapping)
-                    or any(type(n) is not int for n in mapping.values())):
+            if (
+                set(mapping) != set(node["profiles"])
+                or len(set(mapping.values())) != len(mapping)
+                or any(type(n) is not int for n in mapping.values())
+            ):
                 raise ValueError("Проверьте каналы гостевого доступа")
         elif node["port"] in (PROFILES[name].port for name in node["profiles"]):
             raise ValueError("Порт SSH совпадает с портом VPN")
@@ -54,15 +58,22 @@ def upsert(data, node):
 
 def as_guest(data, grant, title):
     import pairing
+
     pairing.validate(grant, "grant")
     host, profile = grant["host"], grant["profile"]
     previous = next((node for node in data["servers"] if node["host"] == host), {})
     if previous and not previous.get("guest"):
         raise ValueError("Здесь уже есть профиль владельца этого сервера")
     mapping = {**previous.get("channels", {}), profile: grant["channel"]}
-    node = dict(host=host, dns=grant["dns"], guest=True, channels=mapping, protocol=profile,
-                profiles=[n for n in PROFILES if n in mapping],
-                name=title.strip() or previous.get("name") or "Гостевой сервер")
+    node = dict(
+        host=host,
+        dns=grant["dns"],
+        guest=True,
+        channels=mapping,
+        protocol=profile,
+        profiles=[n for n in PROFILES if n in mapping],
+        name=title.strip() or previous.get("name") or "Гостевой сервер",
+    )
     return upsert(data, node)
 
 
@@ -88,8 +99,18 @@ def load(directory=HOME):
         names = [name for name in PROFILES if name in old["profiles"]]
         if not names:
             raise ValueError("В прежней конфигурации нет известных профилей")
-        return upsert(state, dict(name="Личный сервер", host=host, user=user, port=int(port), dns=dns,
-                                  profiles=names, protocol=names[0]))
+        return upsert(
+            state,
+            dict(
+                name="Личный сервер",
+                host=host,
+                user=user,
+                port=int(port),
+                dns=dns,
+                profiles=names,
+                protocol=names[0],
+            ),
+        )
     return state
 
 
@@ -123,9 +144,10 @@ def save(data, directory=HOME):
 def cipher(password, salt):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
     if not 12 <= len(password) <= 512:
         raise ValueError("Используйте пароль длиной от 12 до 512 знаков")
-    kdf = Scrypt(salt=salt, length=32, n=2 ** 16, r=8, p=1)
+    kdf = Scrypt(salt=salt, length=32, n=2**16, r=8, p=1)
     return AESGCM(kdf.derive(password.encode("utf-8")))
 
 
@@ -136,9 +158,10 @@ def protect(data, password):
 
 def unprotect(blob, password):
     from cryptography.exceptions import InvalidTag
+
     if not len(MAGIC) + 44 < len(blob) <= MAX_SIZE or not blob.startswith(MAGIC):
         raise ValueError("Нужен файл копии настроек DemenziaVPN")
-    body = blob[len(MAGIC):]
+    body = blob[len(MAGIC) :]
     try:
         raw = cipher(password, body[:16]).decrypt(body[16:28], body[28:], MAGIC)
     except InvalidTag as exc:

@@ -1,4 +1,5 @@
 """Linux supervisor. It never executes commands received from the network."""
+
 import contextlib
 import fcntl
 import json
@@ -29,6 +30,7 @@ def ready():
 def client(name):
     import policy
     import splitdns
+
     profile = PROFILES[name]
     options = Path(f"/run/demenzia-options-{name}.json")
     config = json.loads(options.read_bytes()) if options.exists() else {}
@@ -54,8 +56,9 @@ def client(name):
         # Install the fail-closed policy before activating a new interface.
         guard = net.Firewall(net.GUARD)
         wan = net.uplink() if networks or domains or group_inode else ""
-        guard.install(net.guard_rules(host, profile.port, dns, lan, policy=selection, wan=wan,
-                                      app_uid=app_uid))
+        guard.install(
+            net.guard_rules(host, profile.port, dns, lan, policy=selection, wan=wan, app_uid=app_uid)
+        )
         tun = net.tunnel(net.IFACE, profile.client, profile.gateway)
         stack.callback(os.close, tun)
         sock = stack.enter_context(socket.socket())
@@ -103,6 +106,7 @@ def client(name):
 
 class Admission:
     """Bound pending handshakes. A failed or late worker cannot evict the owner."""
+
     LIMIT = 8
 
     def __init__(self, events, tun):

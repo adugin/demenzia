@@ -1,4 +1,5 @@
 """Run only inside a disposable Docker --network none container with NET_ADMIN."""
+
 from pathlib import Path
 from contextlib import ExitStack
 import select
@@ -17,6 +18,7 @@ from profiles import GUEST_CHANNELS, PROFILES
 
 def check_gateway_links():
     with ExitStack() as stack:
+
         def install(name, rules):
             fw = net.Firewall(name)
             fw.install(rules)
@@ -39,6 +41,7 @@ def check_applications():
     # The container needs read-only visibility of its actual cgroup path.
     import os
     import re
+
     group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/").rstrip("/")
     if not group:
         if "--apps" in sys.argv:
@@ -50,10 +53,19 @@ def check_applications():
         for domains in (False, True):
             with tempfile.TemporaryDirectory() as temp:
                 guard = net.Firewall(net.GUARD, Path(temp))
-                settings = dict(mode="include", rules=["*.example.org"]) if domains else dict(mode="all", rules=[])
+                settings = (
+                    dict(mode="include", rules=["*.example.org"]) if domains else dict(mode="all", rules=[])
+                )
                 with patch.object(net, "app_group", return_value=group):
-                    rules = net.guard_rules("8.8.4.4", 46404, "1.1.1.1", ("192.168.2.0/24", "management"),
-                                            policy=settings, wan="outside", app_uid=uid)
+                    rules = net.guard_rules(
+                        "8.8.4.4",
+                        46404,
+                        "1.1.1.1",
+                        ("192.168.2.0/24", "management"),
+                        policy=settings,
+                        wan="outside",
+                        app_uid=uid,
+                    )
                 guard.install(rules)
                 if domains:
                     guard.add_targets([("198.18.1.3", "8.8.8.8")])
@@ -109,12 +121,13 @@ if __name__ == "__main__":
         sys.exit("Requires an empty Docker network namespace")
     check_gateway_links()
     wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.235"
-    taps = {link("outside", wan, "192.0.2.1"): "wan",
-            link(net.IFACE, tun, "10.247.4.1"): "tun",
-            link("management", lan, "192.168.2.236"): "lan"}
+    taps = {
+        link("outside", wan, "192.0.2.1"): "wan",
+        link(net.IFACE, tun, "10.247.4.1"): "tun",
+        link("management", lan, "192.168.2.236"): "lan",
+    }
     net.run("ip", "route", "add", "default", "via", "192.0.2.1", "dev", "outside")
-    net.run("ip", "route", "add", "default", "via", "10.247.4.1", "dev", net.IFACE,
-            "table", str(net.TABLE))
+    net.run("ip", "route", "add", "default", "via", "10.247.4.1", "dev", net.IFACE, "table", str(net.TABLE))
     net.run("ip", "route", "add", "throw", "192.168.2.0/24", "table", str(net.TABLE), "proto", "189")
     net.run("ip", "-4", "rule", "add", *net.RULE)
     if "--apps" in sys.argv:
@@ -123,8 +136,16 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as folder:
             guard = net.Firewall(net.GUARD, Path(folder))
             policy = {"mode": mode, "rules": ["*.example.org", "2.3.4.0/24", "1.1.1.1"]}
-            guard.install(net.guard_rules("8.8.4.4", 46404, "1.1.1.1", ("192.168.2.0/24", "management"),
-                                          policy=policy, wan="outside"))
+            guard.install(
+                net.guard_rules(
+                    "8.8.4.4",
+                    46404,
+                    "1.1.1.1",
+                    ("192.168.2.0/24", "management"),
+                    policy=policy,
+                    wan="outside",
+                )
+            )
             guard.add_targets([("198.18.1.3", "8.8.8.8")])
             guard.verify()
             matched, other = (("wan", wan), ("tun", tun))
@@ -139,7 +160,9 @@ if __name__ == "__main__":
             observe("198.19.1.4", None, None, None)
             observe("9.9.9.9", None, None, None, port=53)
             guard.verify()
-            net.run("nft", "-f", "-", data=f"add element inet {net.GUARD} targets {{ 198.18.1.4 : 8.8.8.8 }}\n")
+            net.run(
+                "nft", "-f", "-", data=f"add element inet {net.GUARD} targets {{ 198.18.1.4 : 8.8.8.8 }}\n"
+            )
             try:
                 guard.verify()
             except RuntimeError:

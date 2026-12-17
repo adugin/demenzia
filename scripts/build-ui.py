@@ -1,4 +1,5 @@
 """Build a binary Qt resource bundle from reviewed QML, fonts and static icons."""
+
 import hashlib
 from pathlib import Path
 import subprocess
@@ -42,17 +43,25 @@ def fetch(filename, url, digest):
 def bundle():
     ASSETS.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    assets = {"ui/" + f.name: f for f in QML.iterdir()
-              if f.name == "qmldir" or f.suffix in {".qml", ".svg"}}
-    assets["Onest.ttf"] = fetch("Onest.ttf", FONT + "Onest%5Bwght%5D.ttf",
-                                "966c5c29b4755da84b6854d5c21dd4eaa2420225d0e9874de602de176d4a9f31")
-    assets["OFL.txt"] = fetch("OFL.txt", FONT + "OFL.txt",
-                              "071195d8806e226faeee60259c28ca67b458227af5195a73f5cfcab06e3003bc")
-    assets["GeoSite-LICENSE.txt"] = fetch("GeoSite-LICENSE.txt",
+    assets = {"ui/" + f.name: f for f in QML.iterdir() if f.name == "qmldir" or f.suffix in {".qml", ".svg"}}
+    assets["Onest.ttf"] = fetch(
+        "Onest.ttf",
+        FONT + "Onest%5Bwght%5D.ttf",
+        "966c5c29b4755da84b6854d5c21dd4eaa2420225d0e9874de602de176d4a9f31",
+    )
+    assets["OFL.txt"] = fetch(
+        "OFL.txt", FONT + "OFL.txt", "071195d8806e226faeee60259c28ca67b458227af5195a73f5cfcab06e3003bc"
+    )
+    assets["GeoSite-LICENSE.txt"] = fetch(
+        "GeoSite-LICENSE.txt",
         "https://raw.githubusercontent.com/v2fly/domain-list-community/master/LICENSE",
-        "b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2")
-    archive = fetch("lucide.tgz", "https://registry.npmjs.org/lucide-static/-/lucide-static-1.93.0.tgz",
-                    "cfa89e123098d7e24a2d7a1d859d19669164dae32e21ba44bf482df77c8202bf")
+        "b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2",
+    )
+    archive = fetch(
+        "lucide.tgz",
+        "https://registry.npmjs.org/lucide-static/-/lucide-static-1.93.0.tgz",
+        "cfa89e123098d7e24a2d7a1d859d19669164dae32e21ba44bf482df77c8202bf",
+    )
     with tarfile.open(archive) as source:
         for name in [f"icons/{key}.svg" for key in ICONS] + ["LICENSE"]:
             member = source.getmember("package/" + name)
@@ -79,8 +88,9 @@ def bundle():
         ET.SubElement(resources, "file", alias=name).text = str(path)
     ET.ElementTree(tree).write(OUT / "ui.qrc")
     executable = OUT / "qtlib/PySide6/Qt/libexec/rcc"
-    subprocess.run([executable, "--binary", "--no-compress", "-o", OUT / "ui.rcc.tmp",
-                    OUT / "ui.qrc"], check=True)
+    subprocess.run(
+        [executable, "--binary", "--no-compress", "-o", OUT / "ui.rcc.tmp", OUT / "ui.qrc"], check=True
+    )
     (OUT / "ui.rcc.tmp").replace(OUT / "ui.rcc")
     print("Qt resource bundle", len(assets), "assets")
 

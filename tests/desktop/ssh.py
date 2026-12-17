@@ -13,8 +13,11 @@ import password_ssh
 
 class SSH(unittest.TestCase):
     def test_closed_login_does_not_save_a_new_host(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)), \
-             patch.object(password_ssh.paramiko, "SSHClient") as new:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(Path, "home", return_value=Path(tmp)),
+            patch.object(password_ssh.paramiko, "SSHClient") as new,
+        ):
             connection = new.return_value
             connection.get_transport.return_value = None
             with self.assertRaises(ConnectionError):
