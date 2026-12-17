@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import subprocess
 import tempfile
+from typing import TypedDict
 
 import pairing
 from profiles import ETC, GUEST_CHANNELS, PROFILES, guest_name
@@ -51,8 +52,15 @@ def available(port):
     return True
 
 
-def records(root):
-    rows = {}
+class Device(TypedDict):
+    id: str
+    profile: str
+    channel: int
+    name: str
+
+
+def records(root) -> dict[str, Device]:
+    rows: dict[str, Device] = {}
     for channel in GUEST_CHANNELS:
         path = root / guest_name(channel)
         if path.exists():
@@ -60,12 +68,12 @@ def records(root):
             device = pairing.device_id(link["id"])
             if device in rows or link["profile"] not in PROFILES:
                 raise ValueError("Повреждён реестр устройств")
-            rows[device] = dict(id=device, profile=link["profile"], channel=channel,
-                                name=pairing.label(link["name"]))
+            rows[device] = Device(id=device, profile=link["profile"], channel=channel,
+                                  name=pairing.label(link["name"]))
     return rows
 
 
-def issue(root, packet, name, port):
+def issue(root, packet, name, port) -> Device:
     pairing.validate(packet, "request")
     device = pairing.certificate_id(packet["cert"])
     if (root / "revoked" / device).exists():
@@ -91,7 +99,7 @@ def issue(root, packet, name, port):
             (stage / "link.json").write_text(json.dumps(link), encoding="ascii")
             profile.check_installed(stage, "server")
             stage.rename(path)
-        return dict(link, channel=channel)
+        return Device(id=device, profile=packet["profile"], channel=channel, name=link["name"])
     raise ValueError("Все гостевые каналы заняты. Отзовите ненужный доступ")
 
 

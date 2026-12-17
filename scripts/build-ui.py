@@ -58,7 +58,11 @@ def bundle():
             member = source.getmember("package/" + name)
             if not member.isfile() or member.size > 100000:
                 raise ValueError(name)
-            data = source.extractfile(member).read()
+            stream = source.extractfile(member)
+            if stream is None:
+                raise ValueError(name)
+            with stream:
+                data = stream.read()
             if name.endswith(".svg"):
                 if any(s in data.lower() for s in (b"href", b"script", b"entity", b"url(", b"foreignobject")):
                     raise ValueError(name)

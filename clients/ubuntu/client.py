@@ -111,17 +111,17 @@ def session(host, user, ssh_port, names, password, confirm):
     if password:
         from password_ssh import login, execute
         with login(host, user, int(ssh_port), password, confirm) as connection:
-            def run(command, **kwargs):
+            def password_command(command, **kwargs):
                 return execute(connection, root + command, **kwargs)
-            yield run
+            yield password_command
     else:
-        def run(command, data=None, timeout=30, reply=False):
+        def key_command(command, data=None, timeout=30, reply=False):
             cmd = ssh + [root + command]
             if reply:
                 return registration_reply(cmd, data, timeout)
             subprocess.run(cmd, input=data, stdin=subprocess.DEVNULL if data is None else None,
                            check=True, timeout=timeout)
-        yield run
+        yield key_command
 
 
 def services(run, action, names):
@@ -255,13 +255,16 @@ def registration_reply(cmd, certs, timeout=120):
         request.seek(0)
         with subprocess.Popen(cmd, stdin=request, stdout=subprocess.PIPE) as proc:
             try:
-                events.register(proc.stdout, selectors.EVENT_READ)
+                stream = proc.stdout
+                if stream is None:
+                    raise RuntimeError("Не удалось получить ответ SSH")
+                events.register(stream, selectors.EVENT_READ)
                 data = bytearray()
                 while True:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0 or not events.select(remaining):
                         raise subprocess.TimeoutExpired(cmd, timeout)
-                    part = os.read(proc.stdout.fileno(), 65537 - len(data))
+                    part = os.read(stream.fileno(), 65537 - len(data))
                     if not part:
                         break
                     data.extend(part)
@@ -282,9 +285,12 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
     args = host, user, ssh_port, names, password, confirm
     action = request["action"]
     expected = ""
+    expected_profile = None
+    payload: dict[str, object]
     if action == "issue":
         packet = pairing.validate(request["request"], "request")
-        if packet["profile"] not in names:
+        expected_profile = packet["profile"]
+        if expected_profile not in names:
             raise ValueError("Установите запрошенный протокол на сервере")
         expected = pairing.certificate_id(packet["cert"])
         PROFILES[packet["profile"]].validate_cert(packet["cert"], "client")
@@ -333,7 +339,7 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
         if action in ("stop", "revoke"):
             return devices(run)
         if (reply.get("id") != expected or type(reply.get("pending")) is not bool
-                or (action == "issue" and reply.get("profile") != packet["profile"])):
+                or (expected_profile is not None and reply.get("profile") != expected_profile)):
             raise ValueError("Ответ не совпадает с запросом устройства")
         grant = pairing.validate(dict(kind="grant", id=expected, cert=reply["cert"],
                                       profile=reply["profile"], channel=reply["channel"],

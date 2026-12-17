@@ -16,7 +16,7 @@ import manage
 import pairing
 import preferences
 import share
-from PySide6.QtCore import Qt, QPointF, QUrl, qInstallMessageHandler
+from PySide6.QtCore import QMetaObject, Qt, QPointF, QUrl, qInstallMessageHandler
 from PySide6.QtTest import QTest
 
 node = dict(name="Домашний сервер", host="8.8.8.8", dns="1.1.1.1", user="root", port=22,
@@ -312,7 +312,7 @@ class DesktopTests(unittest.TestCase):
         QTest.qWait(250)
         self.click("saveDraft")
         self.assertTrue(self.item("routesPage").isVisible())
-        self.window.requestExit()
+        self.assertTrue(QMetaObject.invokeMethod(self.window, "requestExit"))
         QTest.qWait(250)
         self.click("stayDraft")
         self.click("tab0")

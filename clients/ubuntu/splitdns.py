@@ -16,7 +16,7 @@ def start(address, upstream, domains):
         parent.settimeout(10)
         process = subprocess.Popen(
             ["/usr/bin/python3", "-IB", str(BASE / "dnsworker.py")],
-            stdin=child, stdout=subprocess.DEVNULL, env={"PATH": SAFE_PATH},
+            stdin=child.fileno(), stdout=subprocess.DEVNULL, env={"PATH": SAFE_PATH},
             cwd="/", user="demenzia", group="demenzia", extra_groups=[])
         child.close()
         try:

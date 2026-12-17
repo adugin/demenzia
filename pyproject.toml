@@ -20,3 +20,11 @@ ignore = ["S603"]
 "scripts/{build-geosite,preview}.py" = ["E402"]
 "tests/**/*.py" = ["S101"]
 "tests/{desktop,live,native,system}/*.py" = ["E402"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+pythonPlatform = "Linux"
+typeCheckingMode = "standard"
+include = ["clients/ubuntu", "server/ubuntu", "shared/linux", "scripts"]
+extraPaths = ["clients/ubuntu", "server/ubuntu", "shared/linux", "build/desktop/qtlib", "build/desktop/router"]
+reportUnnecessaryTypeIgnoreComment = "error"

@@ -5,6 +5,7 @@ import json
 
 from PIL import Image
 import qrcode
+from qrcode.constants import ERROR_CORRECT_L
 import zxingcpp
 
 import policy
@@ -16,7 +17,7 @@ ROUTES = b"demenzia:routes:1:"
 def as_png(payload):
     if len(payload) > 2200:
         raise ValueError("Слишком много данных для QR. Используйте файл")
-    code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=6, border=4)
+    code = qrcode.QRCode(error_correction=ERROR_CORRECT_L, box_size=6, border=4)
     code.add_data(payload, optimize=0)
     image = code.make_image(fill_color="black", back_color="white")
     buffer = io.BytesIO()
@@ -33,7 +34,7 @@ def read_png(path, prefix):
     with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG"]) as image:
         if image.width > 4096 or image.height > 4096:
             raise ValueError("Выберите изображение до 4096 × 4096 пикселей")
-        qr = zxingcpp.read_barcode(image.convert("L"), formats=zxingcpp.BarcodeFormat.QRCode)
+        qr = zxingcpp.read_barcode(image.convert("L"), formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode))
     if not qr or not qr.valid or not qr.bytes.startswith(prefix) or len(qr.bytes) > 2200:
         raise ValueError("Нужен QR-код DemenziaVPN подходящего типа")
     return qr.bytes[len(prefix):]
