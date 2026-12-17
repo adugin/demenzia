@@ -79,6 +79,16 @@ def test_reject_unsafe_guest(invalid):
         guest_name(invalid)
 
 
+def test_destination_nat_uses_a_portable_output_priority():
+    def rules(rule):
+        return guard_rules(
+            "9.9.9.9", 46404, "1.1.1.1", policy={"mode": "exclude", "rules": [rule]}, wan="eth0"
+        )
+
+    assert "restore_ip { type nat hook output priority -100;" in rules("*.example.org")
+    assert "restore_ip" not in rules("8.8.8.8")
+
+
 def test_install_keeps_tunnels_inactive():
     units = list(ROOT.glob("*/ubuntu/*.service"))
     assert units

@@ -228,7 +228,8 @@ def split_rules(policy, wan, lan, app_uid=None):
         rules.extend(
             [
                 f"add map inet {GUARD} targets {{ type ipv4_addr : ipv4_addr; }}",
-                f"add chain inet {GUARD} restore_ip {{ type nat hook output priority dstnat; policy accept; }}",
+                # NF_IP_PRI_NAT_DST. Older nft versions reject the name dstnat on the output hook.
+                f"add chain inet {GUARD} restore_ip {{ type nat hook output priority -100; policy accept; }}",
                 f"{prefix} restore_ip ip daddr {POOL} dnat ip to ip daddr map @targets",
             ]
         )
