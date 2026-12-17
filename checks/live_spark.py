@@ -77,7 +77,18 @@ def snapshot():
             resolver("default-route"))
 
 
-def trial(name, host, dns, peer, dev, direct, baseline, original):
+def check_filter(dns):
+    for transport in ("+tcp", "+notcp"):
+        for query, expected in (("googleads.g.doubleclick.net", "NXDOMAIN"),
+                                ("pagead2.googlesyndication.com", "NXDOMAIN"),
+                                ("www.youtube.com", "NOERROR"), ("example.org", "NOERROR")):
+            raw = command("dig", "@" + dns, transport, "+tries=1", "+time=5",
+                          "+comments", "+noall", "+comments", query, "A", desktop=True)
+            require("status: " + expected + "," in raw, f"{transport} {query} expected {expected}")
+    log("SHIELD", "DNS over UDP/TCP blocked ads, allowed YouTube and example.org")
+
+
+def trial(name, host, dns, peer, dev, direct, baseline, original, shield=False):
     log("BEGIN", name)
     timer = "demenzia-smoke-" + secrets.token_hex(6)
     command("systemd-run", "--on-active=150s", "--unit=" + timer, *MANAGE, "disconnect")
@@ -98,6 +109,8 @@ def trial(name, host, dns, peer, dev, direct, baseline, original):
             return any(line and line[0].isdigit() and ipaddress.ip_address(line).version == 4
                        for line in raw.splitlines())
         log("DNS", name, "stub", valid_dns(answer), "tunnel", valid_dns(direct_dns))
+        if shield:
+            check_filter(dns)
         observed = outside()
         after = counters()
         delta = [b - a for a, b in zip(before, after)]
@@ -134,6 +147,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", required=True, action="store_true")
     parser.add_argument("--lan-peer", required=True)
+    parser.add_argument("--shield", action="store_true")
     parser.add_argument("names", nargs="+", choices=PROFILES)
     args = parser.parse_args()
     require(os.geteuid() == 0 and int(os.environ["PKEXEC_UID"]) > 0, "Use pkexec")
@@ -153,7 +167,7 @@ def main():
         endpoint = json.loads((ETC / "client" / name / "endpoint.json").read_bytes())
         host, dns = public_ip(endpoint["host"]), public_ip(endpoint["dns"])
         require(host not in baseline, "already using gateway")
-        results[name] = trial(name, host, dns, peer, dev, direct, baseline, original)
+        results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield)
     log("RESULT", json.dumps(results))
     return 0 if all(results.values()) else 1
 
