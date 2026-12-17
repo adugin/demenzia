@@ -1,4 +1,5 @@
 """Build the local GeoSite catalog from a pinned community release, without root."""
+
 import argparse
 import gzip
 import hashlib
@@ -36,8 +37,7 @@ def build(source, output):
     groups = {}
     for group in obj["lists"]:
         name = group["name"]
-        if (not policy.GEO.fullmatch(name) or name in groups or
-                len(group["rules"]) != group["length"]):
+        if not policy.GEO.fullmatch(name) or name in groups or len(group["rules"]) != group["length"]:
             raise ValueError("Некорректная группа GeoSite")
         policy.Matcher(["geosite:" + name], {name: group["rules"]})
         groups[name] = group["rules"]

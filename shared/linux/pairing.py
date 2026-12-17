@@ -1,4 +1,5 @@
 """Public, versioned device pairing. No private keys, SSH account or executable data."""
+
 import hashlib
 import io
 import json
@@ -13,8 +14,10 @@ LIMIT = 2200
 
 def certificate_id(cert):
     if not isinstance(cert, str) or not re.fullmatch(
-            r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
-            r"-----END CERTIFICATE-----\n", cert):
+        r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
+        r"-----END CERTIFICATE-----\n",
+        cert,
+    ):
         raise ValueError("Некорректный сертификат")
     der = ssl.PEM_cert_to_DER_cert(cert)
     if ssl.DER_cert_to_PEM_cert(der) != cert:
@@ -36,9 +39,14 @@ def label(value):
 
 def validate(packet, kind=None):
     fields = {"kind", "profile", "cert"}
-    if (not isinstance(packet, dict) or not fields <= packet.keys()
-            or not isinstance(packet["profile"], str) or packet["profile"] not in PROFILES
-            or packet["kind"] not in ("request", "grant") or (kind and packet["kind"] != kind)):
+    if (
+        not isinstance(packet, dict)
+        or not fields <= packet.keys()
+        or not isinstance(packet["profile"], str)
+        or packet["profile"] not in PROFILES
+        or packet["kind"] not in ("request", "grant")
+        or (kind and packet["kind"] != kind)
+    ):
         raise ValueError("Ожидается запрос или ответ DemenziaVPN")
     if packet["kind"] == "grant":
         fields |= {"id", "host", "dns", "channel"}
@@ -63,7 +71,7 @@ def encode(packet):
 def decode(raw):
     if len(raw) > LIMIT or not raw.startswith(PREFIX):
         raise ValueError("Нужен код доступа DemenziaVPN")
-    packet = validate(read_message(io.BytesIO(raw[len(PREFIX):])))
+    packet = validate(read_message(io.BytesIO(raw[len(PREFIX) :])))
     if encode(packet) != raw:
         raise ValueError("Содержимое кода было изменено")
     return packet
@@ -72,4 +80,4 @@ def decode(raw):
 def fingerprint(packet):
     # Include the endpoint and client ID, not just the server's public key.
     digest = hashlib.sha256(encode(packet)).hexdigest()[:32].upper()
-    return " ".join(digest[i:i+4] for i in range(0, 32, 4))
+    return " ".join(digest[i : i + 4] for i in range(0, 32, 4))

@@ -1,4 +1,5 @@
 """Privileged half of the local DNS bridge. Handles only IPv4 address pairs."""
+
 import json
 import select
 import socket
@@ -16,8 +17,14 @@ def start(address, upstream, domains):
         parent.settimeout(10)
         process = subprocess.Popen(
             ["/usr/bin/python3", "-IB", str(BASE / "dnsworker.py")],
-            stdin=child.fileno(), stdout=subprocess.DEVNULL, env={"PATH": SAFE_PATH},
-            cwd="/", user="demenzia", group="demenzia", extra_groups=[])
+            stdin=child.fileno(),
+            stdout=subprocess.DEVNULL,
+            env={"PATH": SAFE_PATH},
+            cwd="/",
+            user="demenzia",
+            group="demenzia",
+            extra_groups=[],
+        )
         child.close()
         try:
             parent.sendall(json.dumps({"bind": address, "dns": upstream, "domains": domains}).encode())
@@ -34,8 +41,10 @@ def handle(channel, guard):
     packet = channel.recv(513)
     if not packet or len(packet) % 8 or len(packet) > 512:
         raise RuntimeError("Нарушена связь с обработчиком доменных правил")
-    pairs = [(socket.inet_ntoa(packet[i:i+4]), socket.inet_ntoa(packet[i+4:i+8]))
-             for i in range(0, len(packet), 8)]
+    pairs = [
+        (socket.inet_ntoa(packet[i : i + 4]), socket.inet_ntoa(packet[i + 4 : i + 8]))
+        for i in range(0, len(packet), 8)
+    ]
     guard.add_targets(pairs)
     channel.sendall(b"A")
 

@@ -15,15 +15,30 @@ def test_registry():
     assert len({p.client for p in PROFILES.values()}) == len(PROFILES)
     assert tuple(PROFILES) == ("kuz", "magma", "p1024", "x768")
     assert [(p.port, p.group) for p in PROFILES.values() if p.group != "-"] == [
-        (46403, "SecP384r1MLKEM1024"), (46401, "X25519MLKEM768")]
+        (46403, "SecP384r1MLKEM1024"),
+        (46401, "X25519MLKEM768"),
+    ]
     assert "экспериментальный" in PROFILES["x768"].title
     assert all(p.slot != 2 for p in PROFILES.values())
     assert {p.suite for p in PROFILES.values() if p.group == "-"} == {
-        "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC", "GOST2012-MAGMA-MAGMAOMAC"}
+        "GOST2012-KUZNYECHIK-KUZNYECHIKOMAC",
+        "GOST2012-MAGMA-MAGMAOMAC",
+    }
 
 
-@pytest.mark.parametrize("bad", ["", "localhost", "::1", "10.0.0.42", "127.0.0.1",
-                                 "224.0.0.1", "169.254.169.254", "1.1.1.1\nflush ruleset"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "localhost",
+        "::1",
+        "10.0.0.42",
+        "127.0.0.1",
+        "224.0.0.1",
+        "169.254.169.254",
+        "1.1.1.1\nflush ruleset",
+    ],
+)
 def test_reject_unsafe_endpoint(bad):
     with pytest.raises(ValueError):
         public_ip(bad)
@@ -54,7 +69,7 @@ def test_guest_network(channel):
     assert f'iifname "dmzs{channel}" ip saddr {guest.client} accept' in gateway
     assert f'oifname "dmzs{channel}" ip daddr {guest.client} ct state' in gateway
     rules = server_rules(guest, "eth0")
-    assert f'create table inet demenzia_s{channel}\n' in rules
+    assert f"create table inet demenzia_s{channel}\n" in rules
     assert f'iifname "dmzs{channel}" oifname "eth0" ip saddr {guest.client} masquerade' in rules
 
 
@@ -69,7 +84,14 @@ def test_install_keeps_tunnels_inactive():
     assert units
     for unit in units:
         assert "[Install]" not in unit.read_text(encoding="utf-8")
-    for name in ("scripts/build.sh", "scripts/compile.sh", "scripts/install.sh", "server/ubuntu/bootstrap.sh"):
+    for name in (
+        "scripts/build.sh",
+        "scripts/compile.sh",
+        "scripts/install.sh",
+        "server/ubuntu/bootstrap.sh",
+    ):
         script = (ROOT / name).read_text(encoding="utf-8")
-        assert not any(word in script for word in ("systemctl start", "systemctl enable", "/dev/net/tun",
-                                                    "nft -f", "ip route"))
+        assert not any(
+            word in script
+            for word in ("systemctl start", "systemctl enable", "/dev/net/tun", "nft -f", "ip route")
+        )

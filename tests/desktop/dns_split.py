@@ -1,4 +1,5 @@
 """Test dnspython transformations without requesting a network connection."""
+
 import socket
 import sys
 from pathlib import Path

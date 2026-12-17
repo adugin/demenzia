@@ -1,4 +1,5 @@
 """Private AdGuard Home for the VPN gateway. The control API stays on loopback."""
+
 import base64
 import json
 import os
@@ -19,10 +20,17 @@ LINK = "dmzdns0"
 ROOT = Path("/var/lib/demenzia-shield")
 SECRET = ETC / "shield.pass"
 LISTS = {
-    1: "AdGuard DNS filter", 5: "OISD Small", 27: "OISD Big",
-    34: "HaGeZi Normal", 48: "HaGeZi Pro", 44: "HaGeZi Threat Intelligence",
-    18: "Phishing Army", 53: "AWAvenue Mobile Ads",
-    61: "HaGeZi Samsung", 67: "HaGeZi Apple", 60: "HaGeZi Xiaomi",
+    1: "AdGuard DNS filter",
+    5: "OISD Small",
+    27: "OISD Big",
+    34: "HaGeZi Normal",
+    48: "HaGeZi Pro",
+    44: "HaGeZi Threat Intelligence",
+    18: "Phishing Army",
+    53: "AWAvenue Mobile Ads",
+    61: "HaGeZi Samsung",
+    67: "HaGeZi Apple",
+    60: "HaGeZi Xiaomi",
 }
 REGISTRY = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_{}.txt"
 
@@ -30,8 +38,7 @@ REGISTRY = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_{}.txt
 def entries(enabled):
     if not isinstance(enabled, list) or not all(type(i) is int and i in LISTS for i in enabled):
         raise ValueError("Неизвестный список фильтрации")
-    return [dict(id=i, name=name, enabled=i in enabled, url=REGISTRY.format(i))
-            for i, name in LISTS.items()]
+    return [dict(id=i, name=name, enabled=i in enabled, url=REGISTRY.format(i)) for i, name in LISTS.items()]
 
 
 def domains(values):
@@ -42,7 +49,10 @@ def domains(values):
         if not isinstance(domain, str):
             raise ValueError("Неверное имя домена")
         name = domain.strip().lower().rstrip(".").encode("idna").decode("ascii")
-        if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", name) or len(name) > 253:
+        if (
+            not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}", name)
+            or len(name) > 253
+        ):
             raise ValueError("Введите домен без схемы и пути")
         result.add(name)
     return sorted(result)
@@ -50,29 +60,45 @@ def domains(values):
 
 def configuration(secret, bind=ADDRESS, port=PORT, api=CONTROL):
     import bcrypt
+
     return {
         "schema_version": 35,
         "log": {"enabled": True, "verbose": False},
         "http": {"address": api},
-        "users": [{"name": "demenzia", "password": bcrypt.hashpw(
-            secret.encode("ascii"), bcrypt.gensalt()).decode("ascii")}],
-        "dns": {"bind_hosts": [bind], "port": port,
-                "allowed_clients": ["10.247.0.0/16", "127.0.0.1"],
-                "upstream_dns": ["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"],
-                "bootstrap_dns": ["1.1.1.1", "1.0.0.1"],
-                "ratelimit": 100, "use_private_ptr_resolvers": False, "enable_dnssec": True,
-                "hostsfile_enabled": False, "handle_ddr": False},
+        "users": [
+            {
+                "name": "demenzia",
+                "password": bcrypt.hashpw(secret.encode("ascii"), bcrypt.gensalt()).decode("ascii"),
+            }
+        ],
+        "dns": {
+            "bind_hosts": [bind],
+            "port": port,
+            "allowed_clients": ["10.247.0.0/16", "127.0.0.1"],
+            "upstream_dns": ["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"],
+            "bootstrap_dns": ["1.1.1.1", "1.0.0.1"],
+            "ratelimit": 100,
+            "use_private_ptr_resolvers": False,
+            "enable_dnssec": True,
+            "hostsfile_enabled": False,
+            "handle_ddr": False,
+        },
         "querylog": {"enabled": False, "file_enabled": False},
         "statistics": {"enabled": True, "interval": "24h"},
         "filters": entries([34]),
-        "filtering": {"filtering_enabled": True, "protection_enabled": True,
-                      "filters_update_interval": 24, "blocking_mode": "nxdomain"},
+        "filtering": {
+            "filtering_enabled": True,
+            "protection_enabled": True,
+            "filters_update_interval": 24,
+            "blocking_mode": "nxdomain",
+        },
         "user_rules": [],
     }
 
 
 def initialize():
     import yaml
+
     account = pwd.getpwnam("demenzia-dns")
     path = ROOT / "AdGuardHome.yaml"
     if SECRET.is_file() and path.is_file():
@@ -125,12 +151,14 @@ def network(action):
 
 def api(path, data=None, timeout=15):
     auth = base64.b64encode(("demenzia:" + SECRET.read_text(encoding="ascii")).encode()).decode()
-    request = Request("http://" + CONTROL + "/control/" + path,
-                      data=None if data is None else json.dumps(data).encode(),
-                      headers={"Authorization": "Basic " + auth, "Content-Type": "application/json"})
+    request = Request(
+        "http://" + CONTROL + "/control/" + path,
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"Authorization": "Basic " + auth, "Content-Type": "application/json"},
+    )
     with build_opener(ProxyHandler({})).open(request, timeout=timeout) as response:
-        raw = response.read(2 ** 20 + 1)
-    if len(raw) > 2 ** 20:
+        raw = response.read(2**20 + 1)
+    if len(raw) > 2**20:
         raise ValueError("Превышен размер ответа фильтра")
     return json.loads(raw) if raw.strip().startswith((b"{", b"[")) else {}
 
@@ -139,13 +167,25 @@ def status():
     data = api("filtering/status")
     rules = data.get("user_rules", [])
     stats = api("stats")
-    return dict(enabled=data["enabled"], interval=data.get("interval", 24),
-                sources=[dict(id=f["id"], enabled=f["enabled"], name=LISTS.get(f["id"], f["name"]),
-                              count=f.get("rules_count", 0), updated=f.get("last_updated", ""))
-                         for f in data["filters"] if f["id"] in LISTS],
-                allow=[r[4:-1] for r in rules if r.startswith("@@||") and r.endswith("^")],
-                block=[r[2:-1] for r in rules if r.startswith("||") and r.endswith("^")],
-                queries=stats.get("num_dns_queries", 0), blocked=stats.get("num_blocked_filtering", 0))
+    return dict(
+        enabled=data["enabled"],
+        interval=data.get("interval", 24),
+        sources=[
+            dict(
+                id=f["id"],
+                enabled=f["enabled"],
+                name=LISTS.get(f["id"], f["name"]),
+                count=f.get("rules_count", 0),
+                updated=f.get("last_updated", ""),
+            )
+            for f in data["filters"]
+            if f["id"] in LISTS
+        ],
+        allow=[r[4:-1] for r in rules if r.startswith("@@||") and r.endswith("^")],
+        block=[r[2:-1] for r in rules if r.startswith("||") and r.endswith("^")],
+        queries=stats.get("num_dns_queries", 0),
+        blocked=stats.get("num_blocked_filtering", 0),
+    )
 
 
 def set_policy(settings):
@@ -187,11 +227,15 @@ def control(request):
     elif action == "set":
         set_policy(request)
     elif action == "check":
-        name, = domains([request["name"]])
+        (name,) = domains([request["name"]])
         from urllib.parse import urlencode
+
         result = api("filtering/check_host?" + urlencode({"name": name}))
-        return {"name": name, "reason": result.get("reason", ""),
-                "rules": [r.get("text", "")[:200] for r in result.get("rules", [])[:4]]}
+        return {
+            "name": name,
+            "reason": result.get("reason", ""),
+            "rules": [r.get("text", "")[:200] for r in result.get("rules", [])[:4]],
+        }
     elif action != "status":
         raise ValueError("Неизвестное действие")
     return status()
@@ -201,7 +245,7 @@ def main():
     os.umask(0o077)
     if os.geteuid() != 0:
         raise PermissionError()
-    action, = sys.argv[1:]
+    (action,) = sys.argv[1:]
     if action == "init":
         initialize()
     elif action in ("up", "down"):
@@ -218,6 +262,7 @@ def main():
         raise RuntimeError("Фильтры DNS не готовы")
     elif action == "control":
         import fcntl
+
         with open("/run/demenzia-shield.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             print(json.dumps(control(read_message(sys.stdin.buffer))))

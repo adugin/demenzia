@@ -3,6 +3,7 @@
 Send the one-line public request on stdout to a trusted owner over a verified channel.
 Return the verified public grant on stdin. The operator must revoke the temporary guest.
 """
+
 from contextlib import closing
 import json
 import os
@@ -14,7 +15,10 @@ import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "build/desktop/router", "tests/native", "server/ubuntu")]
+sys.path[:0] = [
+    str(ROOT / path)
+    for path in ("shared/linux", "clients/ubuntu", "build/desktop/router", "tests/native", "server/ubuntu")
+]
 import dns.message
 import dns.rcode
 
@@ -27,8 +31,19 @@ from paired_transport import unprivileged
 def ipv4_query(source, target, raw):
     # A single IPv4/UDP datagram for the worker's private TUN descriptor.
     udp = struct.pack("!HHHH", 53013, 53, len(raw) + 8, 0) + raw
-    header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 0, 0, 64, 17, 0,
-                         socket.inet_aton(source), socket.inet_aton(target))
+    header = struct.pack(
+        "!BBHHHBBH4s4s",
+        0x45,
+        0,
+        20 + len(udp),
+        0,
+        0,
+        64,
+        17,
+        0,
+        socket.inet_aton(source),
+        socket.inet_aton(target),
+    )
     total = sum(struct.unpack("!10H", header))
     while total > 65535:
         total = (total & 65535) + (total >> 16)
@@ -47,8 +62,10 @@ def probe(profile, path, grant):
             peer.settimeout(8)
             worker.grant(tap.fileno())
             assert worker.channel.recv(2) == b"A"
-            for name, status in (("example.org", dns.rcode.NOERROR),
-                                 ("pagead2.googlesyndication.com", dns.rcode.NXDOMAIN)):
+            for name, status in (
+                ("example.org", dns.rcode.NOERROR),
+                ("pagead2.googlesyndication.com", dns.rcode.NXDOMAIN),
+            ):
                 query = dns.message.make_query(name, "A")
                 peer.send(ipv4_query(profile.client, grant["dns"], query.to_wire()))
                 packet = peer.recv(1600)
@@ -80,8 +97,13 @@ def main(name):
 
 
 if __name__ == "__main__":
-    if (len(sys.argv) != 3 or sys.argv[1] != "--live" or sys.argv[2] not in profiles.PROFILES
-            or os.geteuid() == 0 or Path("/run/demenzia_lock.owner").exists()
-            or Path("/sys/class/net/dmzvpn0").exists()):
+    if (
+        len(sys.argv) != 3
+        or sys.argv[1] != "--live"
+        or sys.argv[2] not in profiles.PROFILES
+        or os.geteuid() == 0
+        or Path("/run/demenzia_lock.owner").exists()
+        or Path("/sys/class/net/dmzvpn0").exists()
+    ):
         raise SystemExit("Run unprivileged with --live <profile> and no active local VPN")
     main(sys.argv[2])

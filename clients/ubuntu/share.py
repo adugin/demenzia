@@ -1,4 +1,5 @@
 """Bounded QR import and export. Only decode data, never navigate to embedded URLs."""
+
 import base64
 import io
 import json
@@ -34,10 +35,12 @@ def read_png(path, prefix):
     with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG"]) as image:
         if image.width > 4096 or image.height > 4096:
             raise ValueError("Выберите изображение до 4096 × 4096 пикселей")
-        qr = zxingcpp.read_barcode(image.convert("L"), formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode))
+        qr = zxingcpp.read_barcode(
+            image.convert("L"), formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode)
+        )
     if not qr or not qr.valid or not qr.bytes.startswith(prefix) or len(qr.bytes) > 2200:
         raise ValueError("Нужен QR-код DemenziaVPN подходящего типа")
-    return qr.bytes[len(prefix):]
+    return qr.bytes[len(prefix) :]
 
 
 def encode_routes(rules):

@@ -1,4 +1,5 @@
 """Qt Quick application entry. Never started as root."""
+
 import os
 from pathlib import Path
 import sys
@@ -67,6 +68,7 @@ def show(preview=False, autostart=False):
         while server.hasPendingConnections():
             server.nextPendingConnection().deleteLater()
         present()
+
     server.newConnection.connect(wake)
     if api.tray:
         tray = QSystemTrayIcon(app.windowIcon(), app)
@@ -75,25 +77,45 @@ def show(preview=False, autostart=False):
         menu.addAction("Открыть DemenziaVPN", present)
         switch = menu.addAction("Подключить", lambda: api.run("toggle", {}))
         menu.addSeparator()
-        menu.addAction("Завершить приложение", lambda: QMetaObject.invokeMethod(window, "requestExit") if not api.busy else present())
+        menu.addAction(
+            "Завершить приложение",
+            lambda: QMetaObject.invokeMethod(window, "requestExit") if not api.busy else present(),
+        )
         tray.setContextMenu(menu)
-        tray.activated.connect(lambda reason: present() if reason in (
-            QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        tray.activated.connect(
+            lambda reason: (
+                present()
+                if reason
+                in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick)
+                else None
+            )
+        )
         notified = False
+
         def hidden(visible):
             nonlocal notified
             if not visible and not notified and api.info["prefs"]["tray"] and api.info["prefs"]["notify"]:
                 notified = True
-                tray.showMessage("DemenziaVPN работает в трее",
-                                 "Для выхода нажмите на значок и выберите «Завершить приложение».")
+                tray.showMessage(
+                    "DemenziaVPN работает в трее",
+                    "Для выхода нажмите на значок и выберите «Завершить приложение».",
+                )
+
         window.visibleChanged.connect(hidden)
+
         def change():
             switch.setEnabled(not api.live["busy"] and not api.live["pending"])
             switch.setText("Отключить" if api.live["locked"] else "Подключить")
             tray.setToolTip(f"DemenziaVPN · {api.live['text']}")
+
         api.liveChanged.connect(change)
-        api.message.connect(lambda text, error: tray.showMessage("DemenziaVPN", text)
-                            if not window.isVisible() and api.info["prefs"]["notify"] else None)
+        api.message.connect(
+            lambda text, error: (
+                tray.showMessage("DemenziaVPN", text)
+                if not window.isVisible() and api.info["prefs"]["notify"]
+                else None
+            )
+        )
         tray.show()
     if not autostart or not api.tray or not api.info["prefs"]["tray"]:
         present()

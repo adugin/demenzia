@@ -1,4 +1,5 @@
 """Local split-DNS worker. No privileges, route commands or access to private keys."""
+
 import asyncio
 import ipaddress
 import json
@@ -24,6 +25,7 @@ from profiles import public_ip
 
 class Targets:
     """Publish a synthetic A record only after the supervisor confirms DNAT."""
+
     def __init__(self, channel):
         self.channel = channel
         self.entries = {}
@@ -42,8 +44,7 @@ class Targets:
                 new[target] = str(POOL[self.cursor])
         if new:
             # One SOCK_SEQPACKET frame, addresses only. No user-supplied text.
-            frame = b"".join(socket.inet_aton(alias) + socket.inet_aton(real)
-                             for real, alias in new.items())
+            frame = b"".join(socket.inet_aton(alias) + socket.inet_aton(real) for real, alias in new.items())
             self.channel.sendall(frame)
             if self.channel.recv(2) != b"A":
                 raise OSError("Ошибка установки маршрута")
@@ -56,8 +57,13 @@ def transform(query, reply, selected, targets):
     question = query.question[0]
     if not selected or reply.rcode() != dns.rcode.NOERROR:
         return reply
-    if question.rdtype not in (dns.rdatatype.A, dns.rdatatype.AAAA, dns.rdatatype.HTTPS,
-                               dns.rdatatype.SVCB, dns.rdatatype.ANY):
+    if question.rdtype not in (
+        dns.rdatatype.A,
+        dns.rdatatype.AAAA,
+        dns.rdatatype.HTTPS,
+        dns.rdatatype.SVCB,
+        dns.rdatatype.ANY,
+    ):
         return reply
     result = dns.message.make_response(query)
     result.flags |= dns.flags.RA
@@ -72,8 +78,7 @@ def transform(query, reply, selected, targets):
     except ValueError:
         return result
     aliases = targets.reserve(ips)
-    result.answer.append(dns.rrset.from_text(question.name, min(chain.minimum_ttl, 10),
-                                             "IN", "A", *aliases))
+    result.answer.append(dns.rrset.from_text(question.name, min(chain.minimum_ttl, 10), "IN", "A", *aliases))
     return result
 
 
@@ -137,8 +142,9 @@ class LocalDNS(asyncio.DatagramProtocol):
         try:
             selected = self.matcher.match(q.name.to_text(omit_final_dot=True))
             # Only forward the question. Never pass EDNS Client Subnet upstream.
-            request = dns.message.make_query(q.name, q.rdtype, use_edns=0, payload=1232,
-                                             want_dnssec=bool(query.ednsflags & dns.flags.DO))
+            request = dns.message.make_query(
+                q.name, q.rdtype, use_edns=0, payload=1232, want_dnssec=bool(query.ednsflags & dns.flags.DO)
+            )
             if tcp:
                 answer = await dns.asyncquery.tcp(request, self.upstream, timeout=4)
             else:

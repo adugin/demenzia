@@ -1,4 +1,5 @@
 """Self-hosted gateway provisioning. No tunnel is opened by setup."""
+
 import argparse
 import contextlib
 import io
@@ -54,9 +55,12 @@ def session_status(states, locked):
 
 def local_status():
     try:
-        states = subprocess.run(["/usr/bin/systemctl", "is-active",
-                                 *[f"demenzia-client@{n}.service" for n in PROFILES]],
-                                text=True, capture_output=True, timeout=2).stdout.splitlines()
+        states = subprocess.run(
+            ["/usr/bin/systemctl", "is-active", *[f"demenzia-client@{n}.service" for n in PROFILES]],
+            text=True,
+            capture_output=True,
+            timeout=2,
+        ).stdout.splitlines()
         return session_status(states, Firewall(GUARD).marker.exists())
     except (OSError, subprocess.TimeoutExpired):
         return "Статус неизвестен"
@@ -65,11 +69,30 @@ def local_status():
 def check_egress():
     """One explicit HTTPS test. No curlrc, inherited proxy, redirects, cookies or client IDs."""
     from network import run
+
     try:
-        response = run("/usr/bin/curl", "--disable", "--ipv4", "--silent", "--fail",
-                       "--noproxy", "*", "--proto", "=https", "--user-agent", "",
-                       "--max-time", "6", "--connect-timeout", "4", "--max-filesize", "64",
-                       "--write-out", "\n%{response_code}", "https://api.ipify.org")
+        response = run(
+            "/usr/bin/curl",
+            "--disable",
+            "--ipv4",
+            "--silent",
+            "--fail",
+            "--noproxy",
+            "*",
+            "--proto",
+            "=https",
+            "--user-agent",
+            "",
+            "--max-time",
+            "6",
+            "--connect-timeout",
+            "4",
+            "--max-filesize",
+            "64",
+            "--write-out",
+            "\n%{response_code}",
+            "https://api.ipify.org",
+        )
         address, _, code = response.stdout.rpartition("\n")
         if code != "200" or len(address) > 64:
             raise ValueError()
@@ -83,8 +106,9 @@ def admin(action, *args, data=None):
         cmd = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/libexec/demenzia-session", action, *args]
     else:
         cmd = ["/usr/bin/pkexec", "/usr/bin/python3", "-IB", str(BASE / "manage.py"), action, *args]
-    response = subprocess.run(cmd, check=True, timeout=180, capture_output=True,
-                              input=json.dumps(data).encode())
+    response = subprocess.run(
+        cmd, check=True, timeout=180, capture_output=True, input=json.dumps(data).encode()
+    )
     if data is not None:
         return json.loads(response.stdout)
 
@@ -97,10 +121,22 @@ def gateway(host, user, ssh_port, names):
         raise ValueError("Выберите профили")
     if any(PROFILES[n].port == int(ssh_port) for n in names):
         raise ValueError("Порт VPN совпадает с портом SSH")
-    ssh = ["/usr/bin/ssh", "-F", "/dev/null", "-T", "-oBatchMode=yes",
-           "-oStrictHostKeyChecking=yes", "-oClearAllForwardings=yes",
-           "-oUpdateHostKeys=no", "-oForwardAgent=no", "-oConnectTimeout=10",
-           "-oServerAliveInterval=20", "-p", str(int(ssh_port)), f"{user}@{host}"]
+    ssh = [
+        "/usr/bin/ssh",
+        "-F",
+        "/dev/null",
+        "-T",
+        "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes",
+        "-oClearAllForwardings=yes",
+        "-oUpdateHostKeys=no",
+        "-oForwardAgent=no",
+        "-oConnectTimeout=10",
+        "-oServerAliveInterval=20",
+        "-p",
+        str(int(ssh_port)),
+        f"{user}@{host}",
+    ]
     root = "" if user == "root" else "sudo -n "
     return ssh, root
 
@@ -110,17 +146,27 @@ def session(host, user, ssh_port, names, password, confirm):
     ssh, root = gateway(host, user, ssh_port, names)
     if password:
         from password_ssh import login, execute
+
         with login(host, user, int(ssh_port), password, confirm) as connection:
+
             def password_command(command, **kwargs):
                 return execute(connection, root + command, **kwargs)
+
             yield password_command
     else:
+
         def key_command(command, data=None, timeout=30, reply=False):
             cmd = ssh + [root + command]
             if reply:
                 return registration_reply(cmd, data, timeout)
-            subprocess.run(cmd, input=data, stdin=subprocess.DEVNULL if data is None else None,
-                           check=True, timeout=timeout)
+            subprocess.run(
+                cmd,
+                input=data,
+                stdin=subprocess.DEVNULL if data is None else None,
+                check=True,
+                timeout=timeout,
+            )
+
         yield key_command
 
 
@@ -184,8 +230,11 @@ def upgrade_gateway(run, args):
         return state
     ticket = secrets.token_hex(16)
     cmd = "/usr/bin/python3 -IB /var/lib/demenzia-upgrade/upgrade.py "
-    run("/bin/bash -c " + shlex.quote(UNPACK + "python3 -IB server/ubuntu/upgrade.py apply " + ticket),
-        data=bundle(), timeout=350)
+    run(
+        "/bin/bash -c " + shlex.quote(UNPACK + "python3 -IB server/ubuntu/upgrade.py apply " + ticket),
+        data=bundle(),
+        timeout=350,
+    )
     try:
         with session(*args) as fresh:
             updated = inspect_gateway(fresh)
@@ -197,15 +246,22 @@ def upgrade_gateway(run, args):
         try:
             run(cmd + "rollback " + ticket, timeout=300)
         except Exception:
-            raise RuntimeError("Нет подтверждения обновления. Проверьте SSH и состояние служб через 5 минут") from exc
+            raise RuntimeError(
+                "Нет подтверждения обновления. Проверьте SSH и состояние служб через 5 минут"
+            ) from exc
         raise RuntimeError("Проверка по SSH не завершилась. Повторно проверьте состояние сервера") from exc
 
 
 def inspect_gateway(run):
     probe = Path(__file__).resolve().with_name("gateway_probe.py").read_text(encoding="utf-8")
     state = run("/usr/bin/python3 -IB -c " + shlex.quote(probe), data={}, reply=True, timeout=65)
-    if (not isinstance(state, dict) or state.get("os") != "ubuntu" or state.get("arch") != "x86_64"
-            or not state.get("tun") or not state.get("systemd")):
+    if (
+        not isinstance(state, dict)
+        or state.get("os") != "ubuntu"
+        or state.get("arch") != "x86_64"
+        or not state.get("tun")
+        or not state.get("systemd")
+    ):
         raise ValueError("Требуется Ubuntu x86-64 с systemd и /dev/net/tun")
     if state.get("partial"):
         raise ValueError("На VPS неполная установка. Существующие ключи и файлы сохранены")
@@ -282,6 +338,7 @@ def registration_reply(cmd, certs, timeout=120):
 def device_request(host, user, ssh_port, names, request, dns, password="", confirm=None):
     import pairing
     from profiles import guest_name
+
     args = host, user, ssh_port, names, password, confirm
     action = request["action"]
     expected = ""
@@ -306,8 +363,9 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
         raise ValueError("Неверная операция с устройством")
 
     def execute(run, data):
-        reply = run("/usr/bin/python3 -IB /opt/demenzia/manage.py devices",
-                    data=data, reply=True, timeout=165)
+        reply = run(
+            "/usr/bin/python3 -IB /opt/demenzia/manage.py devices", data=data, reply=True, timeout=165
+        )
         if not isinstance(reply, dict):
             raise ValueError("Не удалось прочитать ответ сервера")
         if "error" in reply:
@@ -322,8 +380,12 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
         if not isinstance(records, list) or len(records) > 16:
             raise ValueError("Не удалось проверить список устройств")
         for row in records:
-            if (not isinstance(row, dict) or set(row) != {"profile", "channel", "id", "name", "active"}
-                    or row["profile"] not in PROFILES or type(row["active"]) is not bool):
+            if (
+                not isinstance(row, dict)
+                or set(row) != {"profile", "channel", "id", "name", "active"}
+                or row["profile"] not in PROFILES
+                or type(row["active"]) is not bool
+            ):
                 raise ValueError("Не удалось проверить сведения об устройстве")
             pairing.device_id(row["id"])
             pairing.label(row["name"])
@@ -338,12 +400,23 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
         reply = execute(run, payload)
         if action in ("stop", "revoke"):
             return devices(run)
-        if (reply.get("id") != expected or type(reply.get("pending")) is not bool
-                or (expected_profile is not None and reply.get("profile") != expected_profile)):
+        if (
+            reply.get("id") != expected
+            or type(reply.get("pending")) is not bool
+            or (expected_profile is not None and reply.get("profile") != expected_profile)
+        ):
             raise ValueError("Ответ не совпадает с запросом устройства")
-        grant = pairing.validate(dict(kind="grant", id=expected, cert=reply["cert"],
-                                      profile=reply["profile"], channel=reply["channel"],
-                                      host=host, dns=dns))
+        grant = pairing.validate(
+            dict(
+                kind="grant",
+                id=expected,
+                cert=reply["cert"],
+                profile=reply["profile"],
+                channel=reply["channel"],
+                host=host,
+                dns=dns,
+            )
+        )
         profile = PROFILES[grant["profile"]].guest(grant["channel"])
         if profile.port == int(ssh_port):
             raise ValueError("Порт устройства совпадает с портом SSH")
@@ -357,19 +430,23 @@ def device_request(host, user, ssh_port, names, request, dns, password="", confi
                 try:
                     execute(run, {"action": "stop", "id": expected})
                 except Exception:
-                    raise RuntimeError("Не удалось проверить SSH. Проверьте состояние устройства через 5 минут") from exc
+                    raise RuntimeError(
+                        "Не удалось проверить SSH. Проверьте состояние устройства через 5 минут"
+                    ) from exc
                 raise RuntimeError("Ошибка повторного входа по SSH. Гостевой канал остановлен") from exc
         return dict(devices(run), grant=grant)
 
 
 def shield_request(host, user, ssh_port, names, request, password="", confirm=None):
     with session(host, user, ssh_port, names, password, confirm) as run:
-        return run("/usr/bin/python3 -IB /opt/demenzia/shield.py control",
-                   data=request, reply=True, timeout=300)
+        return run(
+            "/usr/bin/python3 -IB /opt/demenzia/shield.py control", data=request, reply=True, timeout=300
+        )
 
 
-def provision(host, user, ssh_port, dns, names, progress=print, *,
-              password="", confirm=None, start=False, shield=False):
+def provision(
+    host, user, ssh_port, dns, names, progress=print, *, password="", confirm=None, start=False, shield=False
+):
     host, dns = public_ip(host), public_ip(dns)
     args = host, user, ssh_port, names, password, confirm
     progress("Проверка ключа SSH и прав на сервере")
@@ -381,8 +458,9 @@ def provision(host, user, ssh_port, dns, names, progress=print, *,
         progress("Повторный вход по SSH и закрепление сертификатов")
         with session(*args) as fresh:
             fresh("/usr/sbin/sshd -t")
-            peers = fresh("/usr/bin/python3 -IB /opt/demenzia/manage.py register",
-                          data=certs, reply=True, timeout=120)
+            peers = fresh(
+                "/usr/bin/python3 -IB /opt/demenzia/manage.py register", data=certs, reply=True, timeout=120
+            )
         if not isinstance(peers, dict) or set(peers) != set(names):
             raise ValueError("Сервер вернул другой список профилей")
         admin("bind", data={n: {"host": host, "dns": dns, "cert": peers[n]} for n in names})
@@ -427,6 +505,7 @@ def main():
         admin("disconnect")
     else:
         from gui import show
+
         show(autostart=args.autostart)
 
 

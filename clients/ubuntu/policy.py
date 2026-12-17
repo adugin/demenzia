@@ -1,4 +1,5 @@
 """Validated client routing policy. The privileged side never compiles user regexes."""
+
 import fnmatch
 import gzip
 import ipaddress
@@ -23,6 +24,7 @@ def domain(value, *, mask=False):
     for i, part in enumerate(parts):
         if not part.isascii():
             import idna
+
             part = parts[i] = idna.encode(part, uts46=True, std3_rules=True).decode("ascii")
         expr = r"[a-z0-9*?-]{1,63}" if mask and i < len(parts) - 1 else r"[a-z0-9-]{1,63}"
         if not re.fullmatch(expr, part) or part.startswith("-") or part.endswith("-"):
@@ -139,6 +141,7 @@ def catalog(file=None):
 
 class Matcher:
     """Index domain suffixes by DNS label. Use RE2 only on curated expressions."""
+
     def __init__(self, rules, groups=None):
         self.suffix = {}
         self.exact = {}
@@ -169,6 +172,7 @@ class Matcher:
                         self.exact.setdefault(value.lower(), item)
                     elif kind == "regexp":
                         import re2
+
                         self.patterns.append((re2.compile(value), item))
                     elif kind == "keyword":
                         self.keywords.append((value.lower(), item))
@@ -215,6 +219,5 @@ def explain(data, query, lan="", groups=None):
         if lan and address in ipaddress.IPv4Network(lan):
             return {"vpn": False, "rule": lan}
         reason = next((str(net) for net in nets if address in net), "")
-    direct = (policy["mode"] == "exclude" and bool(reason)
-              or policy["mode"] == "include" and not reason)
+    direct = policy["mode"] == "exclude" and bool(reason) or policy["mode"] == "include" and not reason
     return {"vpn": not direct, "rule": reason}

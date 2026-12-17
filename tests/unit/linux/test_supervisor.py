@@ -1,4 +1,5 @@
 """Regression checks using temporary files and mocked OS boundaries only."""
+
 import io
 import json
 from pathlib import Path
@@ -23,7 +24,7 @@ class Shield(unittest.TestCase):
     def test_reserved_dns_endpoint(self):
         rules = shield.dns_rules()
         self.assertIn('iifname "dmzs*" ip saddr 10.247.0.0/16', rules)
-        self.assertIn('th dport 53 dnat ip to 10.247.0.53:5453', rules)
+        self.assertIn("th dport 53 dnat ip to 10.247.0.53:5453", rules)
         self.assertIn("ip daddr 10.247.0.53 drop", rules)
         for profile in profiles.PROFILES.values():
             guard = network.server_rules(profile, "eth0")
@@ -73,7 +74,7 @@ class Provisioning(unittest.TestCase):
         self.assertIn("systemctl stop demenzia-server@kuz", run.call_args_list[2].args[0])
 
     def test_request_validation(self):
-        for raw in (b'{"x":1,"x":2}', b'{"x":{"y":1,"y":2}}', b'{}' + b' ' * 65535):
+        for raw in (b'{"x":1,"x":2}', b'{"x":{"y":1,"y":2}}', b"{}" + b" " * 65535):
             with self.assertRaises(ValueError):
                 profiles.read_message(io.BytesIO(raw))
         for value in (True, 134744072, None):
@@ -90,16 +91,22 @@ class Provisioning(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.registration_reply(cmd + ['print("x" * 70000)'], {})
         with self.assertRaises(client.subprocess.TimeoutExpired):
-            client.registration_reply(cmd + ['import time; time.sleep(10)'], {}, timeout=0.1)
+            client.registration_reply(cmd + ["import time; time.sleep(10)"], {}, timeout=0.1)
 
     def test_bundle_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(client, "BASE", Path(tmp)):
-            client.subprocess.run([sys.executable, "-IB", ROOT / "clients/ubuntu/gateway_bundle.py",
-                                   client.BASE], cwd=tmp, check=True)
+            client.subprocess.run(
+                [sys.executable, "-IB", ROOT / "clients/ubuntu/gateway_bundle.py", client.BASE],
+                cwd=tmp,
+                check=True,
+            )
             required = {"LICENSE", "scripts/build.sh", "scripts/compile.sh", "scripts/install.sh"}
             for folder in ("server/ubuntu", "shared/native", "shared/linux"):
-                required.update(p.relative_to(ROOT).as_posix() for p in (ROOT / folder).iterdir()
-                                if p.suffix in {".py", ".sh", ".c", ".h", ".cnf", ".service"})
+                required.update(
+                    p.relative_to(ROOT).as_posix()
+                    for p in (ROOT / folder).iterdir()
+                    if p.suffix in {".py", ".sh", ".c", ".h", ".cnf", ".service"}
+                )
             self.assertCountEqual(gateway_bundle.FILES, required)
             (client.BASE / "shared/linux/extra.pem").touch()
             (client.BASE / ".env").touch()
@@ -127,8 +134,10 @@ class Provisioning(unittest.TestCase):
 
     def test_invalid_batch_never_pins_first_peer(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(manage, "ETC", Path(tmp)):
-            with patch.object(manage, "check_pin", side_effect=[b"ok", ValueError()]), \
-                 patch.object(profiles.Profile, "identity") as create:
+            with (
+                patch.object(manage, "check_pin", side_effect=[b"ok", ValueError()]),
+                patch.object(profiles.Profile, "identity") as create,
+            ):
                 with self.assertRaises(ValueError):
                     manage.enroll("register", {"kuz": "first", "magma": "second"})
                 create.assert_not_called()
@@ -164,8 +173,7 @@ class Provisioning(unittest.TestCase):
             (path / "endpoint.json").write_text(original)
             with patch.object(manage, "check_pin", return_value=b"cert"):
                 with self.assertRaises(ValueError):
-                    manage.enroll("bind", {"kuz": {"host": "8.8.8.8", "dns": "1.1.1.1",
-                                                   "cert": "unused"}})
+                    manage.enroll("bind", {"kuz": {"host": "8.8.8.8", "dns": "1.1.1.1", "cert": "unused"}})
             self.assertEqual((path / "endpoint.json").read_text(), original)
             self.assertFalse((path / "peer.pem").exists())
 
@@ -173,6 +181,7 @@ class Provisioning(unittest.TestCase):
 class SessionHelper(unittest.TestCase):
     def test_application_routing_uses_only_pkexec_caller(self):
         import os
+
         with patch.dict(os.environ, {"PKEXEC_UID": "1000"}):
             options = manage.connect_options({"apps": True})
             self.assertEqual(options["app_uid"], 1000)
@@ -183,10 +192,14 @@ class SessionHelper(unittest.TestCase):
         for uid in ("0", "-1", "4294967295", "21; bad"):
             with patch.dict(os.environ, {"PKEXEC_UID": uid}), self.assertRaises(ValueError):
                 manage.connect_options({"apps": True})
-        rules = network.guard_rules("8.8.8.8", 46404, "1.1.1.1", policy=options["policy"],
-                                    app_uid=1000, wan="wlan0")
-        self.assertIn('meta skuid 1000 socket cgroupv2 level 4 "user.slice/user-1000.slice/'
-                      'user@1000.service/demenzia.slice"', rules)
+        rules = network.guard_rules(
+            "8.8.8.8", 46404, "1.1.1.1", policy=options["policy"], app_uid=1000, wan="wlan0"
+        )
+        self.assertIn(
+            'meta skuid 1000 socket cgroupv2 level 4 "user.slice/user-1000.slice/'
+            'user@1000.service/demenzia.slice"',
+            rules,
+        )
         self.assertLess(rules.index("53, 853"), rules.index("socket cgroupv2"))
         self.assertNotIn("@selected", rules)
         with self.assertRaises(ValueError):
@@ -194,8 +207,11 @@ class SessionHelper(unittest.TestCase):
         self.assertNotEqual(network.app_marker(1000, "0" * 32), network.app_marker(1000, "1" * 32))
 
     def test_desktop_options_cross_admin_boundary(self):
-        request = {"host": "8.8.8.8", "dns": "1.1.1.1",
-                   "policy": {"mode": "exclude", "rules": ["*.ipify.org", "geosite:youtube"]}}
+        request = {
+            "host": "8.8.8.8",
+            "dns": "1.1.1.1",
+            "policy": {"mode": "exclude", "rules": ["*.ipify.org", "geosite:youtube"]},
+        }
         self.assertEqual(manage.connect_options(request), request)
         default = manage.connect_options({"host": "8.8.8.8"})
         self.assertEqual(default["policy"], {"mode": "all", "rules": []})
@@ -205,15 +221,26 @@ class SessionHelper(unittest.TestCase):
 
     def test_limited_grant_has_no_enrollment_access(self):
         from xml.etree import ElementTree
+
         xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")  # noqa: S314 - local policy
         self.assertEqual(len(xml.findall("action")), 1)
         self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
         self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
-        for args in (["prepare"], ["register"], ["bind"], ["pair"], ["accept"], ["devices"],
-                     ["connect", "kuz", "x"],
-                     ["connect", "../kuz"], ["connect", "x768", "--options", "x"], ["disconnect", "extra"]):
-            result = client.subprocess.run(["/bin/sh", ROOT / "clients/ubuntu/demenzia-session", *args],
-                                           capture_output=True, timeout=2)
+        for args in (
+            ["prepare"],
+            ["register"],
+            ["bind"],
+            ["pair"],
+            ["accept"],
+            ["devices"],
+            ["connect", "kuz", "x"],
+            ["connect", "../kuz"],
+            ["connect", "x768", "--options", "x"],
+            ["disconnect", "extra"],
+        ):
+            result = client.subprocess.run(
+                ["/bin/sh", ROOT / "clients/ubuntu/demenzia-session", *args], capture_output=True, timeout=2
+            )
             self.assertEqual(result.returncode, 2, args)
             self.assertEqual(result.stderr, b"", args)
 
@@ -228,9 +255,17 @@ class SessionHelper(unittest.TestCase):
 
 class ExistingServer(unittest.TestCase):
     def state(self):
-        return {"os": "ubuntu", "arch": "x86_64", "systemd": True, "tun": True,
-                "installed": True, "partial": False, "services": {
-                    name: {"registered": True, "active": True} for name in [*profiles.PROFILES, "shield"]}}
+        return {
+            "os": "ubuntu",
+            "arch": "x86_64",
+            "systemd": True,
+            "tun": True,
+            "installed": True,
+            "partial": False,
+            "services": {
+                name: {"registered": True, "active": True} for name in [*profiles.PROFILES, "shield"]
+            },
+        }
 
     def test_incomplete_server_is_not_overwritten(self):
         for change in ({"partial": True}, {"arch": "aarch64"}, {"tun": False}, {"services": {}}):
@@ -242,21 +277,23 @@ class ExistingServer(unittest.TestCase):
     @patch("client.session")
     def test_repeat_does_not_rebuild_restart_or_replace_keys(self, session, admin, bundle):
         run = session.return_value.__enter__.return_value
+
         def execute(cmd, **kwargs):
             if "manage.py register" in cmd:
                 return {"kuz": "peer"}
             if kwargs.get("reply"):
                 return self.state()
+
         run.side_effect = execute
         admin.return_value = {"kuz": "local"}
-        client.provision("8.8.8.8", "root", 22, "1.1.1.1", ["kuz"], progress=Mock(),
-                         start=True, shield=True)
+        client.provision("8.8.8.8", "root", 22, "1.1.1.1", ["kuz"], progress=Mock(), start=True, shield=True)
         self.assertGreaterEqual(session.call_count, 3)
         self.assertEqual(admin.call_args_list[-1].args, ("bind",))
         self.assertEqual(admin.call_args_list[-1].kwargs["data"]["kuz"]["cert"], "peer")
         bundle.assert_not_called()
-        self.assertFalse(any("systemctl start" in c.args[0] or "systemctl stop" in c.args[0]
-                             for c in run.call_args_list))
+        self.assertFalse(
+            any("systemctl start" in c.args[0] or "systemctl stop" in c.args[0] for c in run.call_args_list)
+        )
 
     @patch("client.start_checked")
     def test_only_new_units_participate_in_rollback(self, start):
@@ -356,8 +393,9 @@ class FirewallOwnership(unittest.TestCase):
         with patch.object(self.firewall, "read", return_value=changed):
             with self.assertRaises(RuntimeError):
                 self.firewall.verify()
-        run.assert_called_once_with("nft", "-f", "-", data=(
-            "delete table inet demenzia_lock\nexpected rules"))
+        run.assert_called_once_with(
+            "nft", "-f", "-", data=("delete table inet demenzia_lock\nexpected rules")
+        )
 
     @patch("network.run")
     @patch("network.resolver_ready")
@@ -390,8 +428,7 @@ class SplitTunnel(unittest.TestCase):
         for bad in ("0.0.0.0/0", "9.9.9.0/24", "192.168.2.1/24"):
             with self.assertRaises(ValueError):
                 network.direct_lan(bad)
-        for raw in ("[]", '[{"dev":"eth0","gateway":"10.0.0.1"}]',
-                    '[{"dev":"dmzvpn0","scope":"link"}]'):
+        for raw in ("[]", '[{"dev":"eth0","gateway":"10.0.0.1"}]', '[{"dev":"dmzvpn0","scope":"link"}]'):
             run.return_value.stdout = raw
             with self.assertRaises(ValueError):
                 network.direct_lan("192.168.2.0/24")
@@ -401,7 +438,7 @@ class Gateway(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for name, value in (("FORWARD_DIR", Path(tmp.name)), ("FORWARD_FLAG", Path(tmp.name)/"flag")):
+        for name, value in (("FORWARD_DIR", Path(tmp.name)), ("FORWARD_FLAG", Path(tmp.name) / "flag")):
             change = patch.object(network, name, value)
             change.start()
             self.addCleanup(change.stop)
@@ -474,8 +511,15 @@ class Status(unittest.TestCase):
             self.assertIn(flag, cmd)
         self.assertNotIn("--location", cmd)
         self.assertNotIn("--insecure", cmd)
-        for value in ("8.8.8.8\n302", "localhost\n200", "127.0.0.1\n200", "1.1.1.1\n8.8.8.8\n200",
-                      "::1\n200", "<html>\n200", (" " * 70) + "8.8.8.8\n200"):
+        for value in (
+            "8.8.8.8\n302",
+            "localhost\n200",
+            "127.0.0.1\n200",
+            "1.1.1.1\n8.8.8.8\n200",
+            "::1\n200",
+            "<html>\n200",
+            (" " * 70) + "8.8.8.8\n200",
+        ):
             run.return_value.stdout = value
             with self.assertRaises(ValueError):
                 client.check_egress()

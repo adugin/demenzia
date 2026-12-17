@@ -1,4 +1,5 @@
 """Only the privileged supervisor may call these Linux networking primitives."""
+
 import fcntl
 import ipaddress
 import json
@@ -19,13 +20,19 @@ BYPASS = MARK | 0x10000
 GUARD = "demenzia_lock"
 SHIELD_IP = "10.247.0.53"
 SHIELD_PORT = 5453
-RULE = ["not", "priority", "1", "fwmark", f"{MARK}/0xfffeffff", "lookup", str(TABLE),
-        "protocol", "189"]
+RULE = ["not", "priority", "1", "fwmark", f"{MARK}/0xfffeffff", "lookup", str(TABLE), "protocol", "189"]
 
 
 def run(*cmd, data=None, check=True):
-    return subprocess.run(cmd, input=data, capture_output=True, text=True, timeout=8,
-                          env={"PATH": SAFE_PATH, "LC_ALL": "C"}, check=check)
+    return subprocess.run(
+        cmd,
+        input=data,
+        capture_output=True,
+        text=True,
+        timeout=8,
+        env={"PATH": SAFE_PATH, "LC_ALL": "C"},
+        check=check,
+    )
 
 
 def tunnel(name, local, peer):
@@ -44,6 +51,7 @@ def tunnel(name, local, peer):
 
 class Firewall:
     """Use a random chain name as an ownership token across supervisor restarts."""
+
     def __init__(self, table, directory=Path("/run")):
         self.table = table
         self.marker = directory / (table + ".owner")
@@ -54,8 +62,10 @@ class Firewall:
         result = run("nft", "-j", "-n", "list", "table", "inet", self.table, check=False)
         if result.returncode:
             tables = json.loads(run("nft", "-j", "list", "tables").stdout)["nftables"]
-            if any(t.get("table", {}).get("family") == "inet" and
-                   t["table"]["name"] == self.table for t in tables):
+            if any(
+                t.get("table", {}).get("family") == "inet" and t["table"]["name"] == self.table
+                for t in tables
+            ):
                 raise RuntimeError("Ошибка чтения таблицы nftables")
             return None
         rows = [row for row in json.loads(result.stdout)["nftables"] if "metainfo" not in row]
@@ -72,13 +82,18 @@ class Firewall:
 
     def add_targets(self, pairs):
         from policy import POOL
+
         if self.table != GUARD or not self.snapshot or not 1 <= len(pairs) <= 64:
             raise ValueError("Неверное обновление адресов")
         additions = {}
         for alias, target in pairs:
             ip = ipaddress.IPv4Address(alias)
-            if (ip not in POOL or ip in (POOL.network_address, POOL.broadcast_address)
-                    or str(ip) in self.targets or str(ip) in additions):
+            if (
+                ip not in POOL
+                or ip in (POOL.network_address, POOL.broadcast_address)
+                or str(ip) in self.targets
+                or str(ip) in additions
+            ):
                 raise ValueError("Недопустимый адрес маршрутизации")
             additions[str(ip)] = public_ip(target)
         matches = ", ".join(f"{a} : {b}" for a, b in additions.items())
@@ -90,7 +105,8 @@ class Firewall:
             return False
         token = self.marker.read_text(encoding="ascii")
         return bool(re.fullmatch("dmz_[a-f0-9]{32}", token)) and any(
-            r.get("chain", {}).get("name") == token for r in rows)
+            r.get("chain", {}).get("name") == token for r in rows
+        )
 
     def remove(self):
         rows = self.read()
@@ -134,16 +150,20 @@ def direct_lan(cidr):
     if not cidr:
         return None
     subnet = ipaddress.IPv4Network(cidr)
-    if not any(subnet.subnet_of(ipaddress.IPv4Network(block))
-               for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+    if not any(
+        subnet.subnet_of(ipaddress.IPv4Network(block))
+        for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    ):
         raise ValueError("Исключение должно быть частной подсетью IPv4")
-    routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", "main",
-                            "exact", str(subnet)).stdout)
+    routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", "main", "exact", str(subnet)).stdout)
     if len(routes) != 1 or routes[0].get("scope") != "link" or routes[0].get("gateway"):
         raise ValueError("Для исключения нужен прямой маршрут к подсети")
     dev = routes[0].get("dev", "")
-    if (dev in ("lo", IFACE) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", dev)
-            or "linkdown" in routes[0].get("flags", [])):
+    if (
+        dev in ("lo", IFACE)
+        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", dev)
+        or "linkdown" in routes[0].get("flags", [])
+    ):
         raise ValueError("Недоступен интерфейс локальной сети")
     return str(subnet), dev
 
@@ -170,6 +190,7 @@ def app_inode(uid):
 
 def split_rules(policy, wan, lan, app_uid=None):
     from policy import split, validate, POOL
+
     policy = validate(policy)
     networks, domains = split(policy)
     if not networks and not domains and app_uid is None:
@@ -190,32 +211,40 @@ def split_rules(policy, wan, lan, app_uid=None):
     if app_uid is not None:
         group = app_group(app_uid)
         level = group.count("/") + 1
-        rules.append(f'{prefix} select_path meta nfproto ipv4 meta l4proto {{ tcp, udp }} '
-                     f'meta skuid {app_uid} socket cgroupv2 level {level} "{group}" meta mark set {BYPASS} return')
+        rules.append(
+            f"{prefix} select_path meta nfproto ipv4 meta l4proto {{ tcp, udp }} "
+            f'meta skuid {app_uid} socket cgroupv2 level {level} "{group}" meta mark set {BYPASS} return'
+        )
     if members:
         invert = "!= " if policy["mode"] == "include" else ""
-        rules.extend([
-            f"add set inet {GUARD} selected {{ type ipv4_addr; flags interval; auto-merge; }}",
-            f"add element inet {GUARD} selected {{ {', '.join(members)} }}",
-            f"{prefix} select_path ip daddr {invert}@selected meta mark set {BYPASS}"])
+        rules.extend(
+            [
+                f"add set inet {GUARD} selected {{ type ipv4_addr; flags interval; auto-merge; }}",
+                f"add element inet {GUARD} selected {{ {', '.join(members)} }}",
+                f"{prefix} select_path ip daddr {invert}@selected meta mark set {BYPASS}",
+            ]
+        )
     if domains:
-        rules.extend([
-            f"add map inet {GUARD} targets {{ type ipv4_addr : ipv4_addr; }}",
-            f"add chain inet {GUARD} restore_ip {{ type nat hook output priority dstnat; policy accept; }}",
-            f"{prefix} restore_ip ip daddr {POOL} dnat ip to ip daddr map @targets",
-        ])
+        rules.extend(
+            [
+                f"add map inet {GUARD} targets {{ type ipv4_addr : ipv4_addr; }}",
+                f"add chain inet {GUARD} restore_ip {{ type nat hook output priority dstnat; policy accept; }}",
+                f"{prefix} restore_ip ip daddr {POOL} dnat ip to ip daddr map @targets",
+            ]
+        )
     # Source selection preceded the mark change. Re-select the address of the
     # physical interface so a direct TCP/UDP connection never sends the TUN IP.
-    rules.extend([
-        # OUTPUT's hook state can still report the original TUN after a
-        # re-route. Check the final egress interface at POSTROUTING.
-        f"add chain inet {GUARD} check_direct {{ type filter hook postrouting priority filter; policy accept; }}",
-        f'{prefix} check_direct meta mark {BYPASS} oifname != "{wan}" drop',
-        f"add chain inet {GUARD} direct_src {{ type nat hook postrouting priority srcnat; policy accept; }}",
-        f'{prefix} direct_src oifname "{wan}" meta mark {BYPASS} masquerade',
-    ])
-    allow = (f"{prefix} output ip daddr {POOL} drop\n"
-             f"{prefix} output meta mark {BYPASS} accept\n")
+    rules.extend(
+        [
+            # OUTPUT's hook state can still report the original TUN after a
+            # re-route. Check the final egress interface at POSTROUTING.
+            f"add chain inet {GUARD} check_direct {{ type filter hook postrouting priority filter; policy accept; }}",
+            f'{prefix} check_direct meta mark {BYPASS} oifname != "{wan}" drop',
+            f"add chain inet {GUARD} direct_src {{ type nat hook postrouting priority srcnat; policy accept; }}",
+            f'{prefix} direct_src oifname "{wan}" meta mark {BYPASS} masquerade',
+        ]
+    )
+    allow = f"{prefix} output ip daddr {POOL} drop\n{prefix} output meta mark {BYPASS} accept\n"
     return "\n".join(rules) + "\n", allow
 
 
@@ -277,8 +306,11 @@ def route_device(host, marked=False):
 def verify_route(host, dns, lan=None, *, resolver=None):
     resolver_ready()
     if lan:
-        routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", str(TABLE),
-                                "type", "throw", "exact", lan[0]).stdout)
+        routes = json.loads(
+            run(
+                "ip", "-j", "-4", "route", "show", "table", str(TABLE), "type", "throw", "exact", lan[0]
+            ).stdout
+        )
         if len(routes) != 1 or direct_lan(lan[0]) != lan:
             raise RuntimeError("Изменилось исключение для локальной сети")
     for option, expected in (("dns", resolver or dns), ("domain", "~."), ("default-route", "yes")):
@@ -309,12 +341,12 @@ def unlock():
         if any(str(r.get("table")) == str(TABLE) for r in rules):
             raise RuntimeError("Осталось правило маршрутизации")
         # The kernel removes the TUN default when the device closes, but not a throw route.
-        routes = json.loads(run("ip", "-j", "-4", "route", "show", "table", "all",
-                                "type", "throw", "proto", "189").stdout)
+        routes = json.loads(
+            run("ip", "-j", "-4", "route", "show", "table", "all", "type", "throw", "proto", "189").stdout
+        )
         for route in routes:
             if str(route.get("table")) == str(TABLE):
-                run("ip", "-4", "route", "del", "throw", route["dst"],
-                    "table", str(TABLE), "proto", "189")
+                run("ip", "-4", "route", "del", "throw", route["dst"], "table", str(TABLE), "proto", "189")
         guard.remove()
 
 
@@ -324,14 +356,19 @@ FORWARD_DIR = Path("/run/demenzia-forward")
 
 def gateway_rules():
     table = "demenzia_gateway"
-    rules = [f"create table inet {table}",
-             f"add chain inet {table} guard {{ type filter hook forward priority 100; policy drop; }}"]
+    rules = [
+        f"create table inet {table}",
+        f"add chain inet {table} guard {{ type filter hook forward priority 100; policy drop; }}",
+    ]
     for slot in [*(p.slot for p in PROFILES.values()), *GUEST_CHANNELS]:
         name, client = f"dmzs{slot}", f"10.247.{slot}.2"
-        rules.extend([
-            f'add rule inet {table} guard iifname "{name}" ip saddr {client} accept',
-            f'add rule inet {table} guard oifname "{name}" ip daddr {client} '
-            'ct state established,related accept'])
+        rules.extend(
+            [
+                f'add rule inet {table} guard iifname "{name}" ip saddr {client} accept',
+                f'add rule inet {table} guard oifname "{name}" ip daddr {client} '
+                "ct state established,related accept",
+            ]
+        )
     return "\n".join(rules) + "\n"
 
 
@@ -382,8 +419,7 @@ def uplink():
 
 
 def server_rules(profile, wan):
-    if (not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in ("lo", IFACE)
-            or wan.startswith("dmzs")):
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in ("lo", IFACE) or wan.startswith("dmzs"):
         raise ValueError("Неподходящий внешний интерфейс")
     name = f"dmzs{profile.link}"
     table = f"demenzia_s{profile.link}"

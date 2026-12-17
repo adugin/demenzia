@@ -1,4 +1,5 @@
 """Read-only desktop preview from an uninstalled source checkout."""
+
 from pathlib import Path
 import sys
 

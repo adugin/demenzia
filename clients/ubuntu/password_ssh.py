@@ -1,4 +1,5 @@
 """Password login for the desktop. Never pass credentials to a shell or subprocess."""
+
 import base64
 import hashlib
 import io
@@ -43,9 +44,17 @@ def login(host, user, port, password, confirm):
         if pins.exists():
             connection.load_host_keys(str(pins))
         connection.set_missing_host_key_policy(ConfirmHost(confirm))
-        connection.connect(host, port=int(port), username=user, password=password,
-                           look_for_keys=False, allow_agent=False, timeout=12,
-                           banner_timeout=15, auth_timeout=20)
+        connection.connect(
+            host,
+            port=int(port),
+            username=user,
+            password=password,
+            look_for_keys=False,
+            allow_agent=False,
+            timeout=12,
+            banner_timeout=15,
+            auth_timeout=20,
+        )
         active_transport(connection).set_keepalive(20)
         if not pins.exists() and connection.get_host_keys():
             with pins.open("x", encoding="ascii") as file:

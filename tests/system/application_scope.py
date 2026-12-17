@@ -1,4 +1,5 @@
 """Real user manager and GIO desktop launch with a harmless, private loopback fixture."""
+
 import os
 from pathlib import Path
 import socket
@@ -23,6 +24,7 @@ def check(directory):
     ROOT = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
     import applications
+
     program = f'"/usr/bin/python3" -IB "{Path(__file__).resolve()}" --fixture "{directory}"'
     entry = "[Desktop Entry]\nName=Example\nType=Application\nExec=" + program + "\n"
     key = "org.demenzia.Fixture.desktop"

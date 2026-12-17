@@ -1,4 +1,5 @@
 """One migration for the supported supervisor layouts, invoked only over administrative SSH."""
+
 import fcntl
 import hashlib
 import json
@@ -16,17 +17,23 @@ UNITS = Path("/etc/systemd/system")
 OWNER = ("kuz", "magma", "p1024", "x768")
 FILES = ("daemon.py", "profiles.py", "network.py", "manage.py", "pairing.py", "devices.py")
 PREVIOUS = (
-    ("5f3df6f95a32f9611e8d8187231ebb6888fab29c4cc4f36ffbde0dfd5ad55351",
-     "eda838427f526ea31aa257f6a2fce0e1781bedb06dfd0661dbb520c6fccab1b2",
-     "a777ad240a08a021ba94a5c10bfa1816a1bc129b40965d142f506dc88a4e5754",
-     "483b1d8b6c407c63ad31c1f6719e3352bd57042057d9fb47e001a4b292be260f"),
-    ("5e037987511706417ebeadc661c48ea3329b66c027d1f84e10fa60fd91097158",
-     "b746482d036a1c5a9ba3707ec9472a74a43525a92682b769be927e91e40571cc",
-     "816b084a21ceacb9d31b920cda3fe860616dc1973cb4ea981fb149570de868ac",
-     "1f02a55639a2cd24d9dedfcb0ce6c3d05be5c58aa7f2dcccb83085475bf1f9e7"),
+    (
+        "5f3df6f95a32f9611e8d8187231ebb6888fab29c4cc4f36ffbde0dfd5ad55351",
+        "eda838427f526ea31aa257f6a2fce0e1781bedb06dfd0661dbb520c6fccab1b2",
+        "a777ad240a08a021ba94a5c10bfa1816a1bc129b40965d142f506dc88a4e5754",
+        "483b1d8b6c407c63ad31c1f6719e3352bd57042057d9fb47e001a4b292be260f",
+    ),
+    (
+        "5e037987511706417ebeadc661c48ea3329b66c027d1f84e10fa60fd91097158",
+        "b746482d036a1c5a9ba3707ec9472a74a43525a92682b769be927e91e40571cc",
+        "816b084a21ceacb9d31b920cda3fe860616dc1973cb4ea981fb149570de868ac",
+        "1f02a55639a2cd24d9dedfcb0ce6c3d05be5c58aa7f2dcccb83085475bf1f9e7",
+    ),
 )
-SERVICES = {"demenzia-server@.service": "7c75948db2e5ffc76aa2fac78a4a4c5fa01299b14a5de8296d61e96d62ede04b",
-            "demenzia-forward.service": "6023c21cd88a9d15a03769b48c466f7f29e48319bf57e6afdb14d2f6eca65770"}
+SERVICES = {
+    "demenzia-server@.service": "7c75948db2e5ffc76aa2fac78a4a4c5fa01299b14a5de8296d61e96d62ede04b",
+    "demenzia-forward.service": "6023c21cd88a9d15a03769b48c466f7f29e48319bf57e6afdb14d2f6eca65770",
+}
 
 
 def digest(path):
@@ -49,8 +56,9 @@ def replace(path, data, mode=0o600):
 
 
 def call(*args):
-    return subprocess.run(args, check=True, timeout=110, stdin=subprocess.DEVNULL,
-                          text=True, stdout=subprocess.PIPE).stdout
+    return subprocess.run(
+        args, check=True, timeout=110, stdin=subprocess.DEVNULL, text=True, stdout=subprocess.PIPE
+    ).stdout
 
 
 def service(name):
@@ -103,11 +111,15 @@ def validate_installation():
         data = (SOURCE / folder / f).read_bytes()
         compile(data, f, "exec")
         sources[f] = data
-    if all((ROOT / f).is_file() and digest(ROOT / f) == hashlib.sha256(data).hexdigest()
-           for f, data in sources.items()):
+    if all(
+        (ROOT / f).is_file() and digest(ROOT / f) == hashlib.sha256(data).hexdigest()
+        for f, data in sources.items()
+    ):
         return {}
-    if (any((ROOT / f).exists() or (ROOT / f).is_symlink() for f in FILES[4:])
-            or tuple(digest(ROOT / f) for f in FILES[:4]) not in PREVIOUS):
+    if (
+        any((ROOT / f).exists() or (ROOT / f).is_symlink() for f in FILES[4:])
+        or tuple(digest(ROOT / f) for f in FILES[:4]) not in PREVIOUS
+    ):
         raise ValueError("Unsupported or modified gateway")
     return sources
 
@@ -138,16 +150,26 @@ def migrate(token):
     sources = validate_installation()
     if not sources:
         return
-    record = dict(token=token, profiles=running(), target={f: hashlib.sha256(b).hexdigest()
-                                                         for f, b in sources.items()})
+    record = dict(
+        token=token, profiles=running(), target={f: hashlib.sha256(b).hexdigest() for f, b in sources.items()}
+    )
     idle()
     for f in FILES[:4]:
         replace(DATA / f, (ROOT / f).read_bytes())
     script = DATA / "upgrade.py"
     replace(script, Path(__file__).read_bytes())
     name = "demenzia-upgrade-" + token
-    call("/usr/bin/systemd-run", "--on-active=5min", "--timer-property=AccuracySec=1s",
-         "--unit=" + name, "/usr/bin/python3", "-IB", str(script), "rollback", token)
+    call(
+        "/usr/bin/systemd-run",
+        "--on-active=5min",
+        "--timer-property=AccuracySec=1s",
+        "--unit=" + name,
+        "/usr/bin/python3",
+        "-IB",
+        str(script),
+        "rollback",
+        token,
+    )
     if state(name + ".timer") != "active":
         raise RuntimeError("Recovery timer unavailable")
     idle()

@@ -1,4 +1,5 @@
 """Unprivileged pairing and transport integration. Only ephemeral keys and loopback."""
+
 from contextlib import closing, contextmanager, ExitStack
 import json
 import os
@@ -27,17 +28,36 @@ rejects = TestCase().assertRaises
 
 
 def datagram(src, dst, msg):
-    return struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(msg), 0, 0, 64, 17, 0,
-                       socket.inet_aton(src), socket.inet_aton(dst)) + msg
+    return (
+        struct.pack(
+            "!BBHHHBBH4s4s",
+            0x45,
+            0,
+            20 + len(msg),
+            0,
+            0,
+            64,
+            17,
+            0,
+            socket.inet_aton(src),
+            socket.inet_aton(dst),
+        )
+        + msg
+    )
 
 
 REAL_POPEN = subprocess.Popen
 
+
 def unprivileged(cmd, **kwargs):
     # A normal user cannot switch UIDs. The child still enforces geteuid() != 0.
-    if (cmd[0] != profiles.BASE / "bin/demenzia-transport" or os.geteuid() == 0
-            or kwargs.pop("user") != "demenzia" or kwargs.pop("group") != "demenzia"
-            or kwargs.pop("extra_groups") != []):
+    if (
+        cmd[0] != profiles.BASE / "bin/demenzia-transport"
+        or os.geteuid() == 0
+        or kwargs.pop("user") != "demenzia"
+        or kwargs.pop("group") != "demenzia"
+        or kwargs.pop("extra_groups") != []
+    ):
         raise PermissionError()
     return REAL_POPEN(cmd, **kwargs)
 
@@ -79,6 +99,7 @@ def relay(profile, client_path, server_path):
 
 class StubHost:
     """Scope systemd, SSH and port checks to an in-memory gateway."""
+
     def __init__(self):
         self.services = set()
         self.calls = []
@@ -118,6 +139,7 @@ class StubHost:
             raise ConnectionError("Simulated fresh SSH failure")
         self.depth += 1
         try:
+
             def run(command, **options):
                 if command == "/usr/sbin/sshd -t":
                     assert self.depth == 2
@@ -128,6 +150,7 @@ class StubHost:
                 if data["action"] == "confirm":
                     assert self.depth == 2
                 return devices.control(data)
+
             yield run
         finally:
             self.depth -= 1
@@ -135,10 +158,13 @@ class StubHost:
 
 def check():
     host = StubHost()
-    with tempfile.TemporaryDirectory() as tmp, \
-         patch.object(devices, "call", host.call), patch.object(client, "session", host.session), \
-         patch.object(client, "inspect_gateway", return_value={"devices": True}), \
-         patch.object(devices, "available", side_effect=lambda port: port != 46418):
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        patch.object(devices, "call", host.call),
+        patch.object(client, "session", host.session),
+        patch.object(client, "inspect_gateway", return_value={"devices": True}),
+        patch.object(devices, "available", side_effect=lambda port: port != 46418),
+    ):
         base = profiles.BASE = Path(tmp)
         for name in ("bin", "lib"):
             (base / name).symlink_to(BUILD / "runtime" / name)
@@ -150,8 +176,9 @@ def check():
         manage.ETC = base / "endpoint"
 
         def remote(action, **fields):
-            return client.device_request(HOST, "root", 46417, list(profiles.PROFILES),
-                                         dict(action=action, **fields), DNS)
+            return client.device_request(
+                HOST, "root", 46417, list(profiles.PROFILES), dict(action=action, **fields), DNS
+            )
 
         for index, name in enumerate(profiles.PROFILES):
             request = manage.pair_request({"profile": name})
