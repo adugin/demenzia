@@ -123,6 +123,26 @@ class Provisioning(unittest.TestCase):
                 create.assert_not_called()
                 self.assertFalse(list(Path(tmp).iterdir()))
 
+    def test_legacy_pin_and_per_server_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = profiles.client_path(root, "kuz", "1.1.1.1")
+            b = profiles.client_path(root, "kuz", "8.8.8.8")
+            self.assertNotEqual(a, b)
+            for path in (a, b):
+                path.mkdir(parents=True)
+                (path / "endpoint.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                profiles.client_path(root, "kuz")
+            legacy = root / "client/kuz"
+            legacy.mkdir()
+            (legacy / "endpoint.json").write_text('{"host":"9.9.9.9"}')
+            self.assertEqual(profiles.client_path(root, "kuz", "9.9.9.9"), legacy)
+            self.assertEqual(profiles.client_path(root, "kuz"), legacy)
+            self.assertEqual(profiles.client_path(root, "kuz", "8.8.8.8"), b)
+            with self.assertRaises(ValueError):
+                profiles.client_path(root, "kuz", "../../")
+
     def test_bind_cannot_move_existing_endpoint(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(manage, "ETC", Path(tmp)):
             path = Path(tmp) / "client/kuz"
@@ -137,6 +157,59 @@ class Provisioning(unittest.TestCase):
                                                    "cert": "unused"}})
             self.assertEqual((path / "endpoint.json").read_text(), original)
             self.assertFalse((path / "peer.pem").exists())
+
+
+class ExistingServer(unittest.TestCase):
+    def state(self):
+        return {"os": "ubuntu", "arch": "x86_64", "systemd": True, "tun": True,
+                "installed": True, "partial": False, "services": {
+                    name: {"registered": True, "active": True} for name in [*profiles.PROFILES, "shield"]}}
+
+    def test_incomplete_server_is_not_overwritten(self):
+        for change in ({"partial": True}, {"arch": "aarch64"}, {"tun": False}, {"services": {}}):
+            with self.assertRaises(ValueError):
+                client.inspect_gateway(Mock(return_value={**self.state(), **change}))
+
+    @patch("client.bundle", side_effect=AssertionError)
+    @patch("client.admin")
+    @patch("client.session")
+    def test_repeat_does_not_rebuild_restart_or_replace_keys(self, session, admin, bundle):
+        run = session.return_value.__enter__.return_value
+        def execute(cmd, **kwargs):
+            if "manage.py register" in cmd:
+                return {"kuz": "peer"}
+            if kwargs.get("reply"):
+                return self.state()
+        run.side_effect = execute
+        admin.return_value = {"kuz": "local"}
+        client.provision("8.8.8.8", "root", 22, "1.1.1.1", ["kuz"], progress=Mock(),
+                         start=True, shield=True)
+        self.assertGreaterEqual(session.call_count, 3)
+        self.assertEqual(admin.call_args_list[-1].args, ("bind",))
+        self.assertEqual(admin.call_args_list[-1].kwargs["data"]["kuz"]["cert"], "peer")
+        bundle.assert_not_called()
+        self.assertFalse(any("systemctl start" in c.args[0] or "systemctl stop" in c.args[0]
+                             for c in run.call_args_list))
+
+    @patch("client.start_checked")
+    def test_only_new_units_participate_in_rollback(self, start):
+        state = self.state()
+        state["services"]["magma"]["active"] = False
+        client.ensure_started(Mock(), ("1.1.1.1", "root", 22, ["kuz", "magma"], "", None), state)
+        self.assertEqual(start.call_args.args[1][3], ["magma"])
+
+    @patch("client.bundle", return_value=b"tar")
+    def test_fresh_gateway_gets_runtime_and_selected_filter(self, bundle):
+        state = self.state()
+        state["installed"] = False
+        state["services"]["shield"]["registered"] = False
+        run = Mock()
+        client.ensure_runtime(run, state, True, Mock())
+        setup = run.call_args_list[0]
+        self.assertIn("bash scripts/bootstrap.sh", setup.args[0])
+        self.assertIn("bash scripts/install-shield.sh", setup.args[0])
+        self.assertEqual(setup.kwargs["data"], b"tar")
+        self.assertIn("shield.py ready", run.call_args.args[0])
 
 
 class SessionAdmission(unittest.TestCase):

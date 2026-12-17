@@ -13,7 +13,7 @@ from subprocess import TimeoutExpired
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import network as net
-from profiles import ETC, PROFILES, public_ip
+from profiles import ETC, PROFILES, client_path, public_ip
 
 
 def stop(*_):
@@ -29,12 +29,14 @@ def ready():
 def client(name):
     import policy
     import splitdns
-    path = ETC / "client" / name
     profile = PROFILES[name]
-    conf = json.loads((path / "endpoint.json").read_text())
     options = Path(f"/run/demenzia-options-{name}.json")
     config = json.loads(options.read_bytes()) if options.exists() else {}
+    path = client_path(ETC, name, config.get("host"))
+    conf = json.loads((path / "endpoint.json").read_text())
     host, dns = public_ip(conf["host"]), public_ip(config.get("dns", conf["dns"]))
+    if config.get("host", host) != host:
+        raise ValueError("Сервер не соответствует выбранному профилю")
     selection = policy.validate(config.get("policy", policy.DEFAULT))
     networks, domains = policy.split(selection)
     with contextlib.ExitStack() as stack:

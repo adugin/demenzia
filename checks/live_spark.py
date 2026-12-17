@@ -12,7 +12,7 @@ import time
 
 sys.path.insert(0, "/opt/demenzia")
 import network
-from profiles import ETC, PROFILES, SAFE_PATH, public_ip
+from profiles import ETC, PROFILES, SAFE_PATH, client_path, public_ip
 
 MANAGE = ["/usr/bin/python3", "-IB", "/opt/demenzia/manage.py"]
 SITES = ("https://api.ipify.org", "https://ipv4.icanhazip.com")
@@ -183,7 +183,7 @@ def main():
     require(None not in baseline and len(set(baseline)) == 1, "unreliable baseline")
     results = {}
     for name in args.names:
-        endpoint = json.loads((ETC / "client" / name / "endpoint.json").read_bytes())
+        endpoint = json.loads((client_path(ETC, name) / "endpoint.json").read_bytes())
         host, dns = public_ip(endpoint["host"]), public_ip(endpoint["dns"])
         require(host not in baseline, "already using gateway")
         results[name] = trial(name, host, dns, peer, dev, direct, baseline, original, args.shield)

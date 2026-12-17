@@ -41,7 +41,7 @@ install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
-    install -m644 src/{client,gui,password_ssh}.py "$prefix/"
+    install -m644 src/{client,gui,password_ssh,gateway_probe}.py "$prefix/"
     install -m644 src/{policy,dnsworker,splitdns}.py "$prefix/"
     install -m644 build/desktop/geosite.json.gz "$prefix/"
     install -d -m755 "$prefix/router"
