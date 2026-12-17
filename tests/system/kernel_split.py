@@ -15,6 +15,8 @@ sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
 import network as net
 from profiles import GUEST_CHANNELS, PROFILES
 
+LAN_PEER = "192.168.2.20"
+
 
 def check_gateway_links():
     with ExitStack() as stack:
@@ -74,7 +76,7 @@ def check_applications():
                     direct = uid == os.geteuid()
                     observe(dest, "wan" if direct else "tun", wan if direct else tun, "8.8.8.8", tcp=tcp)
                     observe("1.1.1.1", "tun", tun, "1.1.1.1", port=53, tcp=tcp)
-                    observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=tcp)
+                    observe(LAN_PEER, "lan", lan, LAN_PEER, port=22, tcp=tcp)
                 observe("9.9.9.9", None, None, None, port=53)
                 guard.verify()
                 guard.remove()
@@ -120,11 +122,11 @@ if __name__ == "__main__":
     if not Path("/.dockerenv").is_file() or {name for _, name in socket.if_nameindex()} != {"lo"}:
         sys.exit("Requires an empty Docker network namespace")
     check_gateway_links()
-    wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.235"
+    wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.10"
     taps = {
         link("outside", wan, "192.0.2.1"): "wan",
         link(net.IFACE, tun, "10.247.4.1"): "tun",
-        link("management", lan, "192.168.2.236"): "lan",
+        link("management", lan, LAN_PEER): "lan",
     }
     net.run("ip", "route", "add", "default", "via", "192.0.2.1", "dev", "outside")
     net.run("ip", "route", "add", "default", "via", "10.247.4.1", "dev", net.IFACE, "table", str(net.TABLE))
@@ -155,7 +157,7 @@ if __name__ == "__main__":
                 observe("198.18.1.3", *matched, "8.8.8.8", tcp=tcp)
                 observe("8.8.8.8", *other, "8.8.8.8", tcp=tcp)
                 observe("2.3.4.5", *matched, "2.3.4.5", tcp=tcp)
-                observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=tcp)
+                observe(LAN_PEER, "lan", lan, LAN_PEER, port=22, tcp=tcp)
                 observe("1.1.1.1", "tun", tun, "1.1.1.1", port=53, tcp=tcp)
             observe("198.19.1.4", None, None, None)
             observe("9.9.9.9", None, None, None, port=53)
@@ -179,7 +181,7 @@ if __name__ == "__main__":
             tap.close()
             del taps[tap]
     guard.verify()
-    observe("192.168.2.236", "lan", lan, "192.168.2.236", port=22, tcp=True)
+    observe(LAN_PEER, "lan", lan, LAN_PEER, port=22, tcp=True)
     with socket.socket(type=socket.SOCK_DGRAM) as probe:
         try:
             probe.sendto(b"DemenziaVPN", ("192.0.2.42", 443))
