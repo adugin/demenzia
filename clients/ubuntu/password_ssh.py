@@ -26,6 +26,13 @@ class ConfirmHost(paramiko.MissingHostKeyPolicy):
         client.get_host_keys().add(hostname, key.get_name(), key)
 
 
+def active_transport(connection):
+    transport = connection.get_transport()
+    if transport is None or not transport.is_active():
+        raise ConnectionError("Соединение с VPS закрыто. Проверьте SSH")
+    return transport
+
+
 def login(host, user, port, password, confirm):
     directory = Path.home() / ".config" / "demenzia"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -39,12 +46,12 @@ def login(host, user, port, password, confirm):
         connection.connect(host, port=int(port), username=user, password=password,
                            look_for_keys=False, allow_agent=False, timeout=12,
                            banner_timeout=15, auth_timeout=20)
+        active_transport(connection).set_keepalive(20)
         if not pins.exists() and connection.get_host_keys():
             with pins.open("x", encoding="ascii") as file:
                 for name, keys in connection.get_host_keys().items():
                     for kind, key in keys.items():
                         file.write(f"{name} {kind} {key.get_base64()}\n")
-        connection.get_transport().set_keepalive(20)
         return connection
     except BaseException as exc:
         connection.close()
@@ -58,7 +65,7 @@ def login(host, user, port, password, confirm):
 def execute(connection, command, data=None, timeout=30, reply=False):
     # Consume both streams continuously, including long compiler output.
     deadline = time.monotonic() + timeout
-    with connection.get_transport().open_session(timeout=15) as channel:
+    with active_transport(connection).open_session(timeout=15) as channel:
         channel.settimeout(30)
         channel.set_combine_stderr(not reply)
         channel.exec_command(command)
