@@ -8,8 +8,8 @@ case $1 in
             if [[ -n ${2:-} ]]; then
                 /usr/bin/python3 -IB -c 'import sys; sys.path.insert(0, "src"); import network; network.direct_lan(sys.argv[1])' "$2"
             fi
-            /usr/bin/python3 -I -c "import tkinter" || {
-                echo 'Install python3-tk for the desktop client' >&2
+            /usr/bin/python3 -I -c "import tkinter, paramiko" || {
+                echo 'Install python3-tk and python3-paramiko for the desktop client' >&2
                 exit 1
             }
             for cmd in ssh pkexec nft resolvectl ip; do command -v "$cmd" >/dev/null; done ;;
@@ -40,7 +40,7 @@ install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
-    install -m644 src/{client,gui}.py "$prefix/"
+    install -m644 src/{client,gui,password_ssh}.py "$prefix/"
     if [[ -n ${2:-} ]]; then
         printf '%s\n' "$2" > "$prefix/lan.conf"
         chmod 644 "$prefix/lan.conf"

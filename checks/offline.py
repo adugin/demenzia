@@ -18,6 +18,28 @@ import daemon
 
 
 class Provisioning(unittest.TestCase):
+    def test_ssh_port_conflict(self):
+        with self.assertRaises(ValueError):
+            client.gateway("9.9.9.9", "root", 46404, ["kuz"])
+
+    @patch("client.session")
+    def test_fresh_login_before_cancelling_rollback(self, session):
+        run, fresh = Mock(), session.return_value.__enter__.return_value
+        args = ("9.9.9.9", "root", 22, ["kuz"], "", None)
+        client.start_checked(run, args)
+        self.assertIn("--on-active=5min", run.call_args_list[0].args[0])
+        self.assertIn("systemctl start demenzia-server@kuz", run.call_args_list[1].args[0])
+        session.assert_called_once_with(*args)
+        self.assertEqual(fresh.call_args_list[0].args[0], "/usr/sbin/sshd -t")
+        self.assertTrue(fresh.call_args_list[-1].args[0].endswith(".timer"))
+
+    @patch("client.session", side_effect=TimeoutError)
+    def test_ssh_loss_stops_gateway(self, session):
+        run = Mock()
+        with self.assertRaises(RuntimeError):
+            client.start_checked(run, ("9.9.9.9", "root", 22, ["kuz"], "", None))
+        self.assertIn("systemctl stop demenzia-server@kuz", run.call_args_list[2].args[0])
+
     def test_request_validation(self):
         for raw in (b'{"x":1,"x":2}', b'{"x":{"y":1,"y":2}}', b'{}' + b' ' * 65535):
             with self.assertRaises(ValueError):
