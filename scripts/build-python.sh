@@ -37,5 +37,5 @@ else
 fi
 if [[ $1 == router ]]; then
     python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("scripts/build-geosite.py", run_name="__main__")'
-    python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("checks/dns_split.py", run_name="__main__")'
+    python3 -IB -c 'import sys,runpy; sys.path.insert(0,"build/desktop/router"); runpy.run_path("tests/desktop/dns_split.py", run_name="__main__")'
 fi

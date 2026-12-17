@@ -20,7 +20,7 @@ def check(directory):
     path.mkdir()
     os.environ["XDG_DATA_HOME"] = str(directory)
     os.environ["XDG_DATA_DIRS"] = str(directory / "empty")
-    ROOT = Path(__file__).resolve().parents[1]
+    ROOT = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
     import applications
     program = f'"/usr/bin/python3" -IB "{Path(__file__).resolve()}" --fixture "{directory}"'

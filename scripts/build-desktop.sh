@@ -7,6 +7,6 @@ cd "$(dirname "$0")/.."
 bash scripts/build-python.sh router
 bash scripts/build-python.sh qtlib
 /usr/bin/python3 -IB scripts/build-ui.py
-/usr/bin/python3 -IB checks/preferences.py
-/usr/bin/python3 -IB checks/desktop_ui.py
-/usr/bin/python3 -IB checks/qt_startup.py
+/usr/bin/python3 -IB tests/desktop/preferences.py
+/usr/bin/python3 -IB tests/desktop/desktop_ui.py
+/usr/bin/python3 -IB tests/desktop/qt_startup.py

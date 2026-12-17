@@ -21,10 +21,10 @@ private = {
     "config.ovpn", "session.har", "bundle.tar.gz", "project.bundle",
     "build/runtime/bin/openssl", "clients/ubuntu/__pycache__/client.pyc", "guest.dmz-access", "settings.dmz",
 }
-public = {"shared/native/gost.cnf", "shared/native/pq.cnf", ".github/workflows/checks.yml",
-          "scripts/compile.sh", "checks/certificates.py", "docs/SECURITY.md"}
+public = {"shared/native/gost.cnf", "shared/native/pq.cnf", "pyproject.toml",
+          "scripts/compile.sh", "tests/native/certificates.py", "docs/SECURITY.md"}
 samples = "\0".join(sorted(private | public)) + "\0"
-ignored = git("-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index",
+ignored = git("-c", "core.excludesFile=", "check-ignore", "--no-index",
               "--stdin", "-z", data=samples.encode()).decode().split("\0")
 if set(filter(None, ignored)) != private:
     raise SystemExit("Review .gitignore: sample paths did not match the expected set")

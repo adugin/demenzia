@@ -78,7 +78,7 @@ static int write_packet(const unsigned char *p, size_t n) {
 #define SSL_get_error(s,n) ((void)(s), (void)(n), tls_error)
 #define SSL_write(s,p,n) send_tls(p, n)
 #define SSL_read(s,p,n) receive_tls((unsigned char *)(p), n)
-#include "../shared/native/transport.c"
+#include "../../shared/native/transport.c"
 #undef main
 
 int main(void) {

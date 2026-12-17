@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+minversion = "9.0"
+addopts = ["--strict-config", "--strict-markers", "--import-mode=importlib", "--disable-plugin-autoload", "-ra"]
+testpaths = ["tests/unit"]
+pythonpath = ["clients/ubuntu", "shared/linux", "server/ubuntu"]

@@ -1,15 +1,14 @@
 """Test upgrade and timer races with temporary files and an in-memory service manager."""
 from contextlib import contextmanager
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "server/ubuntu")]
 import upgrade as u
 import client
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 class Update(unittest.TestCase):
@@ -137,7 +136,3 @@ class Update(unittest.TestCase):
                     self.assertTrue(client.upgrade_gateway(first, args)["devices"])
                     self.assertIn("commit", second.call_args.args[0])
                     self.assertEqual(first.call_count, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
