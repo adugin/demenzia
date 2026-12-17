@@ -46,6 +46,7 @@ else
     install -m644 build/desktop/geosite.json.gz "$prefix/"
     install -d -m755 "$prefix/router"
     cp -a --no-preserve=ownership build/desktop/router/. "$prefix/router/"
+    chmod -R go-w "$prefix/router"
     chmod 755 "$prefix/router"
     if [[ -n ${2:-} ]]; then
         printf '%s\n' "$2" > "$prefix/lan.conf"
