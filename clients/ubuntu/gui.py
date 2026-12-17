@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 HERE = Path(__file__).resolve().parent
-BUNDLE = HERE if (HERE / "ui.rcc").is_file() else HERE.parent / "build/desktop"
+BUNDLE = HERE if (HERE / "ui.rcc").is_file() else HERE.parents[1] / "build/desktop"
 sys.path[:0] = [str(HERE), str(BUNDLE / "qtlib"), str(BUNDLE / "router")]
 
 from PySide6.QtCore import QCoreApplication, QResource, QStandardPaths, QUrl, QLockFile, QTimer

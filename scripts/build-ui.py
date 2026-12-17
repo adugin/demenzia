@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "build/assets"
 OUT = ROOT / "build/desktop"
-QML = ROOT / "src/qml"
+QML = ROOT / "clients/qt/qml"
 ICONS = """house git-fork shield-check settings-2 power share-2 plus chevron-right chevron-down
 arrow-left server globe lock-keyhole key-round check arrow-up arrow-down upload network info eye
 eye-off refresh-cw file-text trash-2 qr-code external-link copy layout-grid moon clock x shield-ban

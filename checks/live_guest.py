@@ -14,7 +14,7 @@ import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "build/desktop/router"), str(ROOT / "checks")]
+sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "build/desktop/router", "checks", "server/ubuntu")]
 import dns.message
 import dns.rcode
 
@@ -67,7 +67,7 @@ def main(name):
         for directory in ("bin", "lib"):
             (base / directory).symlink_to(ROOT / "build/runtime" / directory)
         for cfg in ("gost.cnf", "pq.cnf"):
-            (base / cfg).symlink_to(ROOT / "src" / cfg)
+            (base / cfg).symlink_to(ROOT / "shared/native" / cfg)
         request = manage.pair_request({"profile": name})
         print(json.dumps(request), flush=True)
         grant = pairing.validate(profiles.read_message(sys.stdin.buffer), "grant")

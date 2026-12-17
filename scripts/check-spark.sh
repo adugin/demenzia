@@ -22,7 +22,7 @@ if [[ $# == 1 ]]; then
     docker run --rm --pull=never --network none --cgroupns=host --read-only \
       --tmpfs /run --tmpfs /tmp --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
       --security-opt no-new-privileges --mount type=bind,src=/usr,dst=/usr,readonly \
-      --mount "type=bind,src=$PWD/src,dst=/app/src,readonly" \
+      --mount "type=bind,src=$PWD/shared/linux,dst=/app/shared/linux,readonly" \
       --mount "type=bind,src=$PWD/checks,dst=/app/checks,readonly" \
       "$image" /usr/bin/python3 -IB /app/checks/kernel_split.py --apps
 fi

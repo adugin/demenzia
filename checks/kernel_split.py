@@ -9,7 +9,8 @@ import tempfile
 import time
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "shared/linux"))
 import network as net
 from profiles import GUEST_CHANNELS, PROFILES
 

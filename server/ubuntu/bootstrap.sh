@@ -1,7 +1,7 @@
 #!/bin/bash
 # Input source tree comes over a host-key-verified SSH session.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 [[ $EUID == 0 && $(uname -m) == x86_64 ]]
 grep -qx 'ID=ubuntu' /etc/os-release
 /usr/sbin/sshd -t

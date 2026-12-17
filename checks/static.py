@@ -4,10 +4,10 @@ from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parents[1]
-src = root / "src"
-for file in src.glob("*.py"):
-    ast.parse(file.read_bytes(), filename=file.name)
-sys.path.insert(0, str(src))
+for folder in ("clients/ubuntu", "server/ubuntu", "shared/linux", "scripts", "checks"):
+    for file in (root / folder).glob("*.py"):
+        ast.parse(file.read_bytes(), filename=str(file))
+sys.path.insert(0, str(root / "shared/linux"))
 from profiles import PROFILES, GUEST_CHANNELS, guest_name, public_ip
 from network import gateway_rules, guard_rules, server_rules
 
@@ -39,7 +39,7 @@ for p in PROFILES.values():
     assert 'oifname "eth0" ip saddr' in incoming and 'iifname "eth0" oifname' in incoming
     assert f"ip saddr {p.client} masquerade" in incoming
     assert "169.254.0.0/16" in incoming and "ct state established,related" in incoming
-    assert (src / Path(p.env["OPENSSL_CONF"]).name).is_file()
+    assert (root / "shared/native" / Path(p.env["OPENSSL_CONF"]).name).is_file()
 
 gateway = gateway_rules()
 assert "*" not in gateway and "dmzs2\"" not in gateway
@@ -59,10 +59,11 @@ for invalid in (None, False, 4, 15, 32, 16.0, "16", "../kuz"):
         continue
     raise AssertionError("Unsafe guest registration")
 
-for unit in (root / "units").glob("*.service"):
+for unit in root.glob("*/ubuntu/*.service"):
     assert "[Install]" not in unit.read_text()
 for name in ("build", "compile", "bootstrap", "install"):
-    script = (root / "scripts" / (name + ".sh")).read_text()
+    folder = "server/ubuntu" if name == "bootstrap" else "scripts"
+    script = (root / folder / (name + ".sh")).read_text()
     assert not any(word in script for word in ("systemctl start", "systemctl enable",
                                                "/dev/net/tun", "nft -f", "ip route"))
 print("Offline checks passed")

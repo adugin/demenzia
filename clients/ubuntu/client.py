@@ -13,9 +13,9 @@ import re
 import subprocess
 import tempfile
 import sys
-import tarfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gateway_bundle
 from network import Firewall, GUARD
 from profiles import BASE, PROFILES, public_ip, read_message
 
@@ -29,26 +29,8 @@ umask 022
 """
 
 
-# Keep the transmitted archive independent of stale files or local backups.
-SERVER_FILES = (
-    "LICENSE", "src/daemon.py", "src/network.py", "src/profiles.py", "src/manage.py", "src/pairing.py",
-    "src/gost.cnf", "src/pq.cnf", "src/transport.c", "src/certcheck.c", "src/cert_policy.h",
-    "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
-    "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
-    "src/shield.py", "scripts/install-shield.sh", "units/demenzia-shield.service",
-    "units/demenzia-shield-net.service", "src/devices.py", "scripts/upgrade.py",
-)
-
-
 def bundle():
-    data = io.BytesIO()
-    with tarfile.open(fileobj=data, mode="w") as archive:
-        for name in SERVER_FILES:
-            file = BASE / name
-            if not file.is_file() or file.resolve() != file:
-                raise ValueError(f"Неверный файл установки: {name}")
-            archive.add(file, arcname=name, recursive=False)
-    return data.getvalue()
+    return gateway_bundle.bundle(BASE)
 
 
 def session_status(states, locked):
@@ -202,7 +184,7 @@ def upgrade_gateway(run, args):
         return state
     ticket = secrets.token_hex(16)
     cmd = "/usr/bin/python3 -IB /var/lib/demenzia-upgrade/upgrade.py "
-    run("/bin/bash -c " + shlex.quote(UNPACK + "python3 -IB scripts/upgrade.py apply " + ticket),
+    run("/bin/bash -c " + shlex.quote(UNPACK + "python3 -IB server/ubuntu/upgrade.py apply " + ticket),
         data=bundle(), timeout=350)
     try:
         with session(*args) as fresh:
@@ -239,12 +221,12 @@ def ensure_runtime(run, state, shield, progress):
     setup = []
     if not state["installed"]:
         progress("Сборка и установка сервисов на VPS")
-        setup.append("bash scripts/bootstrap.sh")
+        setup.append("bash server/ubuntu/bootstrap.sh")
     else:
         progress("Сервер уже установлен. Сохраняем работающие службы")
     if shield and not state["services"]["shield"]["registered"]:
         progress("Установка DNS-фильтра на сервере")
-        setup.append("bash scripts/install-shield.sh")
+        setup.append("bash server/ubuntu/install-shield.sh")
     if setup:
         run("/bin/bash -c " + shlex.quote(UNPACK + "\n".join(setup)), data=bundle(), timeout=3600)
     elif shield and not state["services"]["shield"]["active"]:

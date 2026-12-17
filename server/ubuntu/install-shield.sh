@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run on the dedicated gateway after the base installation.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 [[ $EUID == 0 && $(uname -m) == x86_64 && -d /etc/demenzia/server ]]
 umask 077
 prefix=/opt/demenzia
@@ -25,8 +25,8 @@ tar -xzf "$tmp/agh.tar.gz" -C "$tmp" --no-same-owner ./AdGuardHome/AdGuardHome .
 install -m755 "$tmp/AdGuardHome/AdGuardHome" "$prefix/bin/AdGuardHome.new"
 mv -T "$prefix/bin/AdGuardHome.new" "$prefix/bin/AdGuardHome"
 install -m644 "$tmp/AdGuardHome/LICENSE.txt" "$prefix/AdGuardHome-LICENSE.txt"
-install -m644 src/shield.py "$prefix/shield.py"
-install -m644 units/demenzia-shield*.service /etc/systemd/system/
+install -m644 server/ubuntu/shield.py "$prefix/shield.py"
+install -m644 server/ubuntu/demenzia-shield{,-net}.service /etc/systemd/system/
 install -d -m700 -o demenzia-dns -g demenzia-dns "$store"
 /usr/bin/python3 -IB "$prefix/shield.py" init
 systemctl daemon-reload

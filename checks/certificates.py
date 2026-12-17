@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root / "src"))
+sys.path.insert(0, str(root / "shared/linux"))
 import profiles
 import manage
 import pairing
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("bin", "lib"):
         (base / name).symlink_to(runtime / name)
     for name in ("pq.cnf", "gost.cnf"):
-        (base / name).symlink_to(root / "src" / name)
+        (base / name).symlink_to(root / "shared/native" / name)
 
     checker = base / "context"
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",

@@ -19,9 +19,9 @@ private = {
     "backup/server.conf", "endpoint.json", "credentials.json", "vpn/peer.pem",
     "secrets/key", "server.key", "local.pfx", "capture.pcapng", "session.log",
     "config.ovpn", "session.har", "bundle.tar.gz", "project.bundle",
-    "build/runtime/bin/openssl", "src/__pycache__/client.pyc", "guest.dmz-access", "settings.dmz",
+    "build/runtime/bin/openssl", "clients/ubuntu/__pycache__/client.pyc", "guest.dmz-access", "settings.dmz",
 }
-public = {"src/gost.cnf", "src/pq.cnf", ".github/workflows/checks.yml",
+public = {"shared/native/gost.cnf", "shared/native/pq.cnf", ".github/workflows/checks.yml",
           "scripts/compile.sh", "checks/certificates.py", "docs/SECURITY.md"}
 samples = "\0".join(sorted(private | public)) + "\0"
 ignored = git("-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index",

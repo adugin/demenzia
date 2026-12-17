@@ -8,7 +8,8 @@ from unittest.mock import patch
 with tempfile.TemporaryDirectory() as folder:
     os.environ.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                       XDG_RUNTIME_DIR=folder, HOME=folder, XDG_CONFIG_HOME=folder)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
     import gui
 
     original = gui.create
