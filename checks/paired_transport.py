@@ -12,7 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "server/ubuntu")]
 import client
 import devices
 import manage
@@ -144,7 +144,7 @@ def check():
         for name in ("bin", "lib"):
             (base / name).symlink_to(BUILD / "runtime" / name)
         for name in ("pq.cnf", "gost.cnf"):
-            (base / name).symlink_to(ROOT / "src" / name)
+            (base / name).symlink_to(ROOT / "shared/native" / name)
         devices.ETC = base / "gateway"
         registry = devices.ETC / "server"
         registry.mkdir(parents=True)

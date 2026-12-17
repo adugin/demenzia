@@ -20,7 +20,8 @@ def check(directory):
     path.mkdir()
     os.environ["XDG_DATA_HOME"] = str(directory)
     os.environ["XDG_DATA_DIRS"] = str(directory / "empty")
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    ROOT = Path(__file__).resolve().parents[1]
+    sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu")]
     import applications
     program = f'"/usr/bin/python3" -IB "{Path(__file__).resolve()}" --fixture "{directory}"'
     entry = "[Desktop Entry]\nName=Example\nType=Application\nExec=" + program + "\n"

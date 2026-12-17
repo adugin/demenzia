@@ -9,10 +9,11 @@ import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "server/ubuntu")]
 import profiles
 import network
 import client
+import gateway_bundle
 import manage
 import daemon
 import shield
@@ -93,14 +94,24 @@ class Provisioning(unittest.TestCase):
 
     def test_bundle_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(client, "BASE", Path(tmp)):
-            for name in client.SERVER_FILES:
-                file = client.BASE / name
-                file.parent.mkdir(exist_ok=True)
-                file.write_bytes((ROOT / name).read_bytes())
-            (client.BASE / "src/extra.pem").touch()
+            client.subprocess.run([sys.executable, "-IB", ROOT / "clients/ubuntu/gateway_bundle.py",
+                                   client.BASE], cwd=tmp, check=True)
+            required = {"LICENSE", "scripts/build.sh", "scripts/compile.sh", "scripts/install.sh"}
+            for folder in ("server/ubuntu", "shared/native", "shared/linux"):
+                required.update(p.relative_to(ROOT).as_posix() for p in (ROOT / folder).iterdir()
+                                if p.suffix in {".py", ".sh", ".c", ".h", ".cnf", ".service"})
+            self.assertCountEqual(gateway_bundle.FILES, required)
+            (client.BASE / "shared/linux/extra.pem").touch()
+            (client.BASE / ".env").touch()
             with tarfile.open(fileobj=io.BytesIO(client.bundle())) as archive:
-                self.assertEqual(archive.getnames(), list(client.SERVER_FILES))
+                self.assertCountEqual(archive.getnames(), required)
+                for item in archive:
+                    self.assertTrue(item.isfile())
+                    self.assertEqual(archive.extractfile(item).read(), (ROOT / item.name).read_bytes())
+            file = client.BASE / "server/ubuntu/bootstrap.sh"
             file.unlink()
+            with self.assertRaises(ValueError):
+                client.bundle()
             file.symlink_to(client.BASE / "LICENSE")
             with self.assertRaises(ValueError):
                 client.bundle()
@@ -194,14 +205,14 @@ class SessionHelper(unittest.TestCase):
 
     def test_limited_grant_has_no_enrollment_access(self):
         from xml.etree import ElementTree
-        xml = ElementTree.parse(ROOT / "units/org.demenzia.vpn.policy")
+        xml = ElementTree.parse(ROOT / "clients/ubuntu/org.demenzia.vpn.policy")
         self.assertEqual(len(xml.findall("action")), 1)
         self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
         self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
         for args in (["prepare"], ["register"], ["bind"], ["pair"], ["accept"], ["devices"],
                      ["connect", "kuz", "x"],
                      ["connect", "../kuz"], ["connect", "x768", "--options", "x"], ["disconnect", "extra"]):
-            result = client.subprocess.run(["/bin/sh", ROOT / "scripts/demenzia-session", *args],
+            result = client.subprocess.run(["/bin/sh", ROOT / "clients/ubuntu/demenzia-session", *args],
                                            capture_output=True, timeout=2)
             self.assertEqual(result.returncode, 2, args)
             self.assertEqual(result.stderr, b"", args)
@@ -262,8 +273,8 @@ class ExistingServer(unittest.TestCase):
         run = Mock()
         client.ensure_runtime(run, state, True, Mock())
         setup = run.call_args_list[0]
-        self.assertIn("bash scripts/bootstrap.sh", setup.args[0])
-        self.assertIn("bash scripts/install-shield.sh", setup.args[0])
+        self.assertIn("bash server/ubuntu/bootstrap.sh", setup.args[0])
+        self.assertIn("bash server/ubuntu/install-shield.sh", setup.args[0])
         self.assertEqual(setup.kwargs["data"], b"tar")
         self.assertIn("shield.py ready", run.call_args.args[0])
 

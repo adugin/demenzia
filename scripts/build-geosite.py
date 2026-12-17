@@ -10,7 +10,7 @@ import urllib.request
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "clients/ubuntu"), str(ROOT / "shared/linux")]
 import policy
 
 VERSION = "20261216140025"

@@ -11,7 +11,7 @@ from profiles import PROFILES, public_ip
 
 HOME = Path.home() / ".config/demenzia"
 HERE = Path(__file__).resolve().parent
-SCHEMA = (HERE if (HERE / "contracts").exists() else HERE.parent) / "contracts/settings-v1.schema.json"
+SCHEMA = (HERE if (HERE / "contracts").exists() else HERE.parents[1]) / "contracts/settings-v1.schema.json"
 VALIDATOR = Draft202012Validator(json.loads(SCHEMA.read_bytes()))
 MAGIC = b"DemenziaVPN-settings-v1\0"
 MAX_SIZE = 150000

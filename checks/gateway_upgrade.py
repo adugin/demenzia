@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "src")]
+sys.path[:0] = [str(ROOT / path) for path in ("shared/linux", "clients/ubuntu", "server/ubuntu")]
 import upgrade as u
 import client
 
@@ -29,7 +29,7 @@ class Update(unittest.TestCase):
         self.busy, self.broken = False, False
         self.events = []
         refs = tuple(u.digest(self.root / n) for n in u.FILES[:4])
-        mocks = patch.multiple(u, ROOT=self.root, DATA=self.data, UNITS=ROOT / "units",
+        mocks = patch.multiple(u, ROOT=self.root, DATA=self.data, UNITS=ROOT / "server/ubuntu",
                                PREVIOUS=(refs,), call=self.simulate)
         mocks.start()
         self.addCleanup(mocks.stop)
@@ -74,7 +74,7 @@ class Update(unittest.TestCase):
         self.assertEqual(self.running, self.initial)
         self.assertFalse((self.data / "pending.json").exists())
         for name in u.FILES:
-            self.assertEqual((self.root / name).read_bytes(), (ROOT / "src" / name).read_bytes())
+            self.assertEqual((self.root / name).read_bytes(), (ROOT / ("server/ubuntu" if name == "devices.py" else "shared/linux") / name).read_bytes())
         before = self.events[:]
         u.migrate(self.token)
         self.assertEqual(self.events[len(before):], [("/usr/sbin/sshd", "-t")])

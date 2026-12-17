@@ -1,7 +1,7 @@
 /* No connection, descriptor transfer or handshake. Only the context builder
  * is linked from the transport. stdin contains disposable test credentials. */
 #define main unused_transport_entry
-#include "../src/transport.c"
+#include "../shared/native/transport.c"
 #undef main
 
 int main(int argc, char **argv) {

@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path("/opt/demenzia")
-SOURCE = Path(__file__).resolve().parents[1] / "src"
+SOURCE = Path(__file__).resolve().parents[2]
 DATA = Path("/var/lib/demenzia-upgrade")
 UNITS = Path("/etc/systemd/system")
 OWNER = ("kuz", "magma", "p1024", "x768")
@@ -99,7 +99,8 @@ def validate_installation():
         raise ValueError("Unsupported gateway units")
     sources = {}
     for f in FILES:
-        data = (SOURCE / f).read_bytes()
+        folder = "server/ubuntu" if f == "devices.py" else "shared/linux"
+        data = (SOURCE / folder / f).read_bytes()
         compile(data, f, "exec")
         sources[f] = data
     if all((ROOT / f).is_file() and digest(ROOT / f) == hashlib.sha256(data).hexdigest()

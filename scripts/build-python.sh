@@ -9,7 +9,7 @@ cache=build/qt-wheels
 mkdir -p build/desktop "$cache"
 stage=$(mktemp -d build/desktop/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-args=(--require-hashes --only-binary=:all: --no-deps -r "scripts/$1.lock")
+args=(--require-hashes --only-binary=:all: --no-deps -r "clients/ubuntu/$1.lock")
 pip_cmd=(env -i PATH=/usr/bin:/bin HOME="$HOME" PIP_CONFIG_FILE=/dev/null
          /usr/bin/python3 -Im pip --isolated --disable-pip-version-check --no-cache-dir)
 if ! "${pip_cmd[@]}" install --no-compile --no-index \
