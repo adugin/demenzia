@@ -162,6 +162,12 @@ def main(args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if action in {"prepare", "register", "bind"}:
             enroll(action, read_message(sys.stdin.buffer))
+        elif action == "devices" and not rest:
+            import devices
+            try:
+                print(json.dumps(devices.control(read_message(sys.stdin.buffer))))
+            except (ValueError, RuntimeError) as exc:
+                print(json.dumps({"error": str(exc)[:160]}))
         elif action in {"pair", "accept"} and not rest:
             if net.Firewall(net.GUARD).marker.exists():
                 raise RuntimeError("Сначала отключите VPN")

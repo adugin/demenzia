@@ -36,7 +36,7 @@ SERVER_FILES = (
     "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
     "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",
     "src/shield.py", "scripts/install-shield.sh", "units/demenzia-shield.service",
-    "units/demenzia-shield-net.service",
+    "units/demenzia-shield-net.service", "src/devices.py",
 )
 
 
@@ -249,6 +249,86 @@ def registration_reply(cmd, certs, timeout=120):
             finally:
                 if proc.poll() is None:
                     proc.kill()
+
+
+def device_request(host, user, ssh_port, names, request, dns, password="", confirm=None):
+    import pairing
+    from profiles import guest_name
+    args = host, user, ssh_port, names, password, confirm
+    action = request["action"]
+    expected = ""
+    if action == "issue":
+        packet = pairing.validate(request["request"], "request")
+        if packet["profile"] not in names:
+            raise ValueError("Установите запрошенный протокол на сервере")
+        expected = pairing.certificate_id(packet["cert"])
+        PROFILES[packet["profile"]].validate_cert(packet["cert"], "client")
+        payload = dict(action=action, request=packet, name=pairing.label(request["name"]), port=int(ssh_port))
+    elif action in ("revoke", "stop", "start", "code"):
+        expected = pairing.device_id(request["id"])
+        payload = dict(action=action, id=expected)
+        if action == "start":
+            payload["port"] = int(ssh_port)
+    elif action == "list":
+        payload = {"action": action}
+    else:
+        raise ValueError("Неверная операция с устройством")
+
+    def execute(run, data):
+        reply = run("/usr/bin/python3 -IB /opt/demenzia/manage.py devices",
+                    data=data, reply=True, timeout=165)
+        if not isinstance(reply, dict):
+            raise ValueError("Не удалось прочитать ответ сервера")
+        if "error" in reply:
+            detail = reply["error"]
+            if isinstance(detail, str) and detail.isprintable() and len(detail) <= 160:
+                raise ValueError("VPS · " + detail)
+            raise ValueError("Сервер отклонил запрос")
+        return reply
+
+    def devices(run):
+        records = execute(run, {"action": "list"}).get("devices")
+        if not isinstance(records, list) or len(records) > 16:
+            raise ValueError("Не удалось проверить список устройств")
+        for row in records:
+            if (not isinstance(row, dict) or set(row) != {"profile", "channel", "id", "name", "active"}
+                    or row["profile"] not in PROFILES or type(row["active"]) is not bool):
+                raise ValueError("Не удалось проверить сведения об устройстве")
+            pairing.device_id(row["id"])
+            pairing.label(row["name"])
+            guest_name(row["channel"])
+        return {"devices": records}
+
+    with session(*args) as run:
+        if not inspect_gateway(run).get("devices"):
+            raise ValueError("Обновите компоненты на VPS в разделе «Сервер»")
+        if action == "list":
+            return devices(run)
+        reply = execute(run, payload)
+        if action in ("stop", "revoke"):
+            return devices(run)
+        if (reply.get("id") != expected or type(reply.get("pending")) is not bool
+                or (action == "issue" and reply.get("profile") != packet["profile"])):
+            raise ValueError("Ответ не совпадает с запросом устройства")
+        grant = pairing.validate(dict(kind="grant", id=expected, cert=reply["cert"],
+                                      profile=reply["profile"], channel=reply["channel"],
+                                      host=host, dns=dns))
+        profile = PROFILES[grant["profile"]].guest(grant["channel"])
+        if profile.port == int(ssh_port):
+            raise ValueError("Порт устройства совпадает с портом SSH")
+        profile.validate_cert(grant["cert"], "server")
+        if reply["pending"]:
+            try:
+                with session(*args) as fresh:
+                    fresh("/usr/sbin/sshd -t")
+                    execute(fresh, {"action": "confirm", "id": expected})
+            except Exception as exc:
+                try:
+                    execute(run, {"action": "stop", "id": expected})
+                except Exception:
+                    raise RuntimeError("Не удалось проверить SSH. Проверьте состояние устройства через 5 минут") from exc
+                raise RuntimeError("Ошибка повторного входа по SSH. Гостевой канал остановлен") from exc
+        return dict(devices(run), grant=grant)
 
 
 def shield_request(host, user, ssh_port, names, request, password="", confirm=None):

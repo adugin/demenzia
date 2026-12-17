@@ -30,6 +30,7 @@ def state():
         services[name] = {"registered": ready, "active": proc.stdout.strip() == "active"}
     release = platform.freedesktop_os_release()
     return {"installed": installed, "partial": partial, "services": services,
+            "devices": installed and (base / "devices.py").is_file(),
             "os": release.get("ID", ""), "version": release.get("VERSION_ID", ""),
             "arch": platform.machine(), "tun": Path("/dev/net/tun").is_char_device(),
             "systemd": Path("/run/systemd/system").is_dir()}
