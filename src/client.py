@@ -31,7 +31,7 @@ umask 022
 
 # Keep the transmitted archive independent of stale files or local backups.
 SERVER_FILES = (
-    "LICENSE", "src/daemon.py", "src/network.py", "src/profiles.py", "src/manage.py",
+    "LICENSE", "src/daemon.py", "src/network.py", "src/profiles.py", "src/manage.py", "src/pairing.py",
     "src/gost.cnf", "src/pq.cnf", "src/transport.c", "src/certcheck.c", "src/cert_policy.h",
     "scripts/bootstrap.sh", "scripts/build.sh", "scripts/compile.sh",
     "scripts/install.sh", "units/demenzia-server@.service", "units/demenzia-forward.service",

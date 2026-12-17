@@ -1,5 +1,6 @@
 """Local certificate policy checks. Only temporary keys, no network or services."""
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +11,8 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "src"))
 import profiles
 import manage
+import pairing
+from unittest import TestCase
 
 if os.geteuid() == 0:
     raise SystemExit("Run the offline certificate check as a regular user")
@@ -77,6 +80,40 @@ with tempfile.TemporaryDirectory() as tmp:
                                         stderr=subprocess.PIPE)
                 assert result.returncode == 1, "Invalid credentials must fail cleanly"
         print(f"{name}: both roles and TLS contexts validated")
+
+    manage.ETC = base / "recipient"
+    rejects = TestCase().assertRaises
+    for name, profile in profiles.PROFILES.items():
+        request = manage.pair_request({"profile": name})
+        assert manage.pair_request({"profile": name}) == request
+        assert pairing.decode(pairing.encode(request)) == request
+        assert b"PRIVATE" not in pairing.encode(request)
+        server = (base / name / "server/local.pem").read_text("ascii")
+        packet = dict(kind="grant", id=pairing.certificate_id(request["cert"]), profile=name,
+                      channel=17, host="8.8.8.8", dns="1.1.1.1", cert=server)
+        assert pairing.decode(pairing.encode(packet)) == packet
+        assert pairing.fingerprint(packet) != pairing.fingerprint(dict(packet, channel=18))
+        for change in ({"id": "a" * 64}, {"host": "127.0.0.1"}, {"channel": True}, {"channel": 4},
+                       {"key": "extra"}, {"cert": request["cert"]}, {"cert": server + server}):
+            with rejects(ValueError):
+                manage.accept_grant({**packet, **change})
+        dest = profiles.client_path(manage.ETC, name, packet["host"])
+        assert not dest.exists()
+        manage.accept_grant(packet)
+        manage.accept_grant(packet)
+        profile.check_installed(dest, "client")
+        assert json.loads((dest / "endpoint.json").read_bytes())["channel"] == 17
+        assert (dest / "local.pem").read_text("ascii") == request["cert"]
+        assert (dest / "peer.pem").read_text("ascii") == packet["cert"]
+        with rejects(ValueError):
+            manage.accept_grant(dict(packet, channel=18))
+        with rejects(ValueError):
+            manage.enroll("prepare", {name: packet["host"]})
+        assert manage.pair_request({"profile": name}) != request
+        (dest / "endpoint.json").write_text(json.dumps({"host": packet["host"], "dns": packet["dns"]}))
+        with rejects(ValueError):
+            manage.accept_grant(packet)
+        print(f"{name}: public pairing, channel binding and owner protection validated")
 
     for name, alg, params in (("kuz", "gost2012_256", "paramset:TCA"),
                               ("kuz", "gost2012_512", "paramset:B"),

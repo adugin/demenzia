@@ -3,14 +3,14 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import re
-import ssl
+import shutil
 import sys
 import tempfile
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import ETC, PROFILES, client_path, public_ip, read_message
+import pairing
 import network as net
 
 
@@ -45,12 +45,7 @@ def commit_files(changes):
 
 
 def check_pin(path, cert, profile, peer_role):
-    if not isinstance(cert, str) or not re.fullmatch(
-            r"-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]{100,8192}\n"
-            r"-----END CERTIFICATE-----\n", cert):
-        raise ValueError("Некорректный сертификат")
-    if ssl.DER_cert_to_PEM_cert(ssl.PEM_cert_to_DER_cert(cert)) != cert:
-        raise ValueError("Нестандартный формат PEM")
+    pairing.certificate_id(cert)
     profile.validate_cert(cert, peer_role)
     file = path / "peer.pem"
     if file.exists() and file.read_text(encoding="ascii") != cert:
@@ -77,6 +72,8 @@ def enroll(command, request):
             host = public_ip(item)
         path = paths[name] = client_path(ETC, name, host)
         endpoint = path / "endpoint.json"
+        if endpoint.exists() and "channel" in json.loads(endpoint.read_bytes()):
+            raise ValueError("Здесь уже установлен гостевой профиль")
         if command == "bind":
             if not all((path / f).is_file() for f in ("local.pem", "key.pem")):
                 raise ValueError("Нет локальной пары ключа и сертификата")
@@ -92,6 +89,57 @@ def enroll(command, request):
             result[name] = pem
     commit_files(changes)
     print(json.dumps(result))
+
+
+def pair_request(data):
+    if (not isinstance(data, dict) or set(data) != {"profile"}
+            or not isinstance(data["profile"], str) or data["profile"] not in PROFILES):
+        raise ValueError("Выберите протокол")
+    name = data["profile"]
+    pending = ETC / "client/pending" / name
+    profile = PROFILES[name]
+    try:
+        cert = profile.identity(pending, "client")
+    except ValueError:
+        # Only an expired/invalid unused request may be retired here.
+        with tempfile.TemporaryDirectory(dir=pending.parent) as tmp:
+            cert = profile.identity(Path(tmp), "client")
+            commit_files({pending / key: (Path(tmp) / key).read_bytes()
+                          for key in ("local.pem", "key.pem")})
+    return {"kind": "request", "profile": name, "cert": cert}
+
+
+def accept_grant(packet):
+    pairing.validate(packet, "grant")
+    name, host = packet["profile"], packet["host"]
+    profile = PROFILES[name].guest(packet["channel"])
+    pending = ETC / "client/pending" / name
+    path = client_path(ETC, name, host)
+    endpoint = path / "endpoint.json"
+    config = {field: packet[field] for field in ("host", "dns", "channel")}
+    if endpoint.exists():
+        previous = json.loads(endpoint.read_bytes())
+        if "channel" not in previous or previous.get("host") != host:
+            raise ValueError("Нельзя заменить профиль владельца гостевым")
+        local = profile.credential(path / "local.pem").read_text("ascii")
+        if pairing.certificate_id(local) == packet["id"]:
+            check_pin(path, packet["cert"], profile, "server")
+            if config != previous:
+                raise ValueError("Изменились параметры выданного доступа")
+            profile.check_installed(path, "client")
+            return {}
+    elif path.exists() and any(path.iterdir()):
+        raise ValueError("Незавершённая регистрация сохранена")
+    if not pending.exists() or pairing.certificate_id(profile.check_local(pending, "client")) != packet["id"]:
+        raise ValueError("Ответ предназначен для другого устройства или запроса")
+    # Only a distinct pending identity can replace a prior guest registration.
+    peer = check_pin(pending, packet["cert"], profile, "server")
+    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    commit_files({path / "key.pem": (pending / "key.pem").read_bytes(),
+                  path / "local.pem": (pending / "local.pem").read_bytes(),
+                  path / "peer.pem": peer, endpoint: json.dumps(config).encode("ascii")})
+    shutil.rmtree(pending)
+    return {}
 
 
 def connect_options(data):
@@ -114,6 +162,11 @@ def main(args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         if action in {"prepare", "register", "bind"}:
             enroll(action, read_message(sys.stdin.buffer))
+        elif action in {"pair", "accept"} and not rest:
+            if net.Firewall(net.GUARD).marker.exists():
+                raise RuntimeError("Сначала отключите VPN")
+            handler = pair_request if action == "pair" else accept_grant
+            print(json.dumps(handler(read_message(sys.stdin.buffer))))
         elif action == "connect":
             name, *flags = rest
             if flags and flags != ["--options"]:
