@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Property, QSettings, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
@@ -38,11 +39,15 @@ def protocol(name, node=None):
     return dict(id=name, title=title, hint=hint, port=p.port, cipher=p.suite)
 
 
-def amount(count):
-    for label in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
-        if count < 1024 or label == "ТБ":
-            return (f"{count:.1f}" if 0 < count < 10 else f"{count:.0f}") + " " + label
-        count /= 1024
+def amount(count: int) -> str:
+    value = float(count)
+    label = "Б"
+    for unit in ("КБ", "МБ", "ГБ", "ТБ"):
+        if value < 1024:
+            break
+        value /= 1024
+        label = unit
+    return (f"{value:.1f}" if 0 < value < 10 else f"{value:.0f}") + " " + label
 
 
 def read_status():
@@ -126,7 +131,8 @@ class Desktop(QObject):
         self._domain = {}
         self._access = {}
         self._programs = []
-        self._favorites = [] if preview else self.config.value("favorites", [], type=list)
+        saved = [] if preview else self.config.value("favorites", [], type=list)
+        self._favorites = [k for k in saved if isinstance(k, str)] if isinstance(saved, list) else []
         self._sockets = -1
         self._packet = self._transfer = {}
         self._secret = None
@@ -147,7 +153,7 @@ class Desktop(QObject):
     def busy(self):
         return bool(self._job)
 
-    @Property("QVariantMap", notify=changed)
+    @property
     def info(self):
         node = prefs.current(self.data)
         names = node.get("profiles", [])
@@ -166,20 +172,26 @@ class Desktop(QObject):
                     capabilities=dict(tray=self.tray, startup=True, linux=True, manage=bool(node and not node.get("guest")),
                                       guest=True, apps=True, proxy=False))
 
-    @Property("QStringList", constant=True)
+    @property
     def groups(self):
         return sorted(self._catalog["groups"])
 
-    @Property("QVariantMap", notify=liveChanged)
+    @property
     def live(self):
         view = self._snapshot.copy()
-        state = {"connect": "starting", "disconnect": "stopping"}.get(self._job, view["state"])
+        state = {"connect": "starting", "disconnect": "stopping"}.get(self._job, str(view["state"]))
         view.update(state=state, connected=state == "on", pending=state in ("starting", "stopping"),
                     stopping=state == "stopping", busy=self.busy, job=self._job, note=self._note,
                     text={"off": "VPN отключён", "on": "VPN подключён", "unknown": "Проверка службы",
                           "locked": "Сеть заблокирована", "starting": "Подключение…",
                           "stopping": "Отключение…", "error": "Ошибка подключения"}[state])
         return view
+
+    # Preserve the getter types for Python and expose Qt's named metatypes to QML.
+    if not TYPE_CHECKING:
+        info = Property("QVariantMap", info.fget, notify=changed)
+        groups = Property("QStringList", groups.fget, constant=True)
+        live = Property("QVariantMap", live.fget, notify=liveChanged)
 
     @Slot()
     def stop(self):

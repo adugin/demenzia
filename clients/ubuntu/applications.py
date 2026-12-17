@@ -38,7 +38,7 @@ def count_sockets():
 
 
 def registry():
-    from gi.repository import Gio
+    from gi.repository import Gio  # pyright: ignore[reportAttributeAccessIssue]  # loaded by GObject Introspection
     for app in Gio.AppInfo.get_all():
         if not isinstance(app, Gio.DesktopAppInfo) or not app.should_show():
             continue

@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 BUNDLE = HERE if (HERE / "ui.rcc").is_file() else HERE.parents[1] / "build/desktop"
 sys.path[:0] = [str(HERE), str(BUNDLE / "qtlib"), str(BUNDLE / "router")]
 
-from PySide6.QtCore import QCoreApplication, QResource, QStandardPaths, QUrl, QLockFile, QTimer
+from PySide6.QtCore import QCoreApplication, QMetaObject, QResource, QStandardPaths, QUrl, QLockFile, QTimer
 from PySide6.QtGui import QFontDatabase, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
@@ -42,7 +42,7 @@ def show(preview=False, autostart=False):
     QCoreApplication.setOrganizationName("Demenzia")
     QCoreApplication.setApplicationName("DemenziaVPN")
     app.setDesktopFileName("DemenziaVPN")
-    session = QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)
+    session = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
     endpoint = session + ("/demenzia-preview" if preview else "/demenzia-desktop")
     lock = QLockFile(endpoint + ".lock")
     if not lock.tryLock(0):
@@ -52,7 +52,7 @@ def show(preview=False, autostart=False):
             another.disconnectFromServer()
         return
     server = QLocalServer()
-    server.setSocketOptions(QLocalServer.UserAccessOption)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     QLocalServer.removeServer(endpoint)
     if not server.listen(endpoint):
         raise RuntimeError("Не удалось открыть локальный канал управления окном")
@@ -75,10 +75,10 @@ def show(preview=False, autostart=False):
         menu.addAction("Открыть DemenziaVPN", present)
         switch = menu.addAction("Подключить", lambda: api.run("toggle", {}))
         menu.addSeparator()
-        menu.addAction("Завершить приложение", lambda: window.requestExit() if not api.busy else present())
+        menu.addAction("Завершить приложение", lambda: QMetaObject.invokeMethod(window, "requestExit") if not api.busy else present())
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: present() if reason in (
-            QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+            QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         notified = False
         def hidden(visible):
             nonlocal notified
@@ -90,7 +90,7 @@ def show(preview=False, autostart=False):
         def change():
             switch.setEnabled(not api.live["busy"] and not api.live["pending"])
             switch.setText("Отключить" if api.live["locked"] else "Подключить")
-            tray.setToolTip("DemenziaVPN · " + api.live["text"])
+            tray.setToolTip(f"DemenziaVPN · {api.live['text']}")
         api.liveChanged.connect(change)
         api.message.connect(lambda text, error: tray.showMessage("DemenziaVPN", text)
                             if not window.isVisible() and api.info["prefs"]["notify"] else None)
