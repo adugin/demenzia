@@ -1,0 +1,11 @@
+#!/bin/sh
+# The polkit grant covers switching a pre-enrolled connection only.
+set -eu
+case "$#:$1" in
+    1:disconnect) ;;
+    2:connect|3:connect)
+        case "$2" in kuz|magma|p1024|x768) ;; *) exit 2 ;; esac
+        if [ "$#" = 3 ] && [ "$3" != '--options' ]; then exit 2; fi ;;
+    *) exit 2 ;;
+esac
+exec /usr/bin/python3 -IB /opt/demenzia/manage.py "$@"

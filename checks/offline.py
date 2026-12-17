@@ -159,6 +159,29 @@ class Provisioning(unittest.TestCase):
             self.assertFalse((path / "peer.pem").exists())
 
 
+class SessionHelper(unittest.TestCase):
+    def test_limited_grant_has_no_enrollment_access(self):
+        from xml.etree import ElementTree
+        xml = ElementTree.parse(ROOT / "units/org.demenzia.vpn.policy")
+        self.assertEqual(len(xml.findall("action")), 1)
+        self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
+        self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
+        for args in (["prepare"], ["register"], ["bind"], ["connect", "kuz", "x"],
+                     ["connect", "../kuz"], ["connect", "x768", "--options", "x"], ["disconnect", "extra"]):
+            result = client.subprocess.run(["/bin/sh", ROOT / "scripts/demenzia-session", *args],
+                                           capture_output=True, timeout=2)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertEqual(result.stderr, b"", args)
+
+    @patch("client.subprocess.run")
+    def test_grant_resolves_to_the_dedicated_executable(self, run):
+        client.admin("connect", "kuz")
+        self.assertIn("/usr/libexec/demenzia-session", run.call_args.args[0])
+        self.assertNotIn("/usr/bin/python3", run.call_args.args[0])
+        client.admin("prepare")
+        self.assertNotIn("/usr/libexec/demenzia-session", run.call_args.args[0])
+
+
 class ExistingServer(unittest.TestCase):
     def state(self):
         return {"os": "ubuntu", "arch": "x86_64", "systemd": True, "tun": True,

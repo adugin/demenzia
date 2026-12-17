@@ -81,7 +81,10 @@ def local_status():
 
 
 def admin(action, *args, data=None):
-    cmd = ["/usr/bin/pkexec", "/usr/bin/python3", "-IB", str(BASE / "manage.py"), action, *args]
+    if action in {"connect", "disconnect"}:
+        cmd = ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/libexec/demenzia-session", action, *args]
+    else:
+        cmd = ["/usr/bin/pkexec", "/usr/bin/python3", "-IB", str(BASE / "manage.py"), action, *args]
     response = subprocess.run(cmd, check=True, timeout=180, capture_output=True,
                               input=json.dumps(data).encode())
     if data is not None:
