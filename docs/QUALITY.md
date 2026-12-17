@@ -22,11 +22,10 @@ python3 -m venv .venv
 . .venv/bin/activate
 python -Im pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r tools/requirements.txt
 python -Im pip check
-python -IB scripts/check-repository.py
 bash scripts/check.sh
 ```
 
-В Ubuntu нужны `python3-venv`, `git`, `shellcheck` и `systemd-analyze`. Команда `bash scripts/check.sh` запускает ShellCheck, проверку unit-файлов, Ruff и pytest. В архиве исходников без Git пропустите только проверку индекса. Для быстрого повтора модуля используйте `python -IB -m pytest tests/unit/test_routing.py -q`.
+В Ubuntu нужны `python3-venv`, `git`, `shellcheck` и `systemd-analyze`. Команда `bash scripts/check.sh` запускает ShellCheck, проверку unit-файлов, Ruff, проверку форматирования и pytest. Для применения формата к выбранному файлу есть [ruff format](https://docs.astral.sh/ruff/formatter/). При наличии Git в корне дополнительно проверяется индекс. В архиве исходников этот шаг пропускается. Для быстрого повтора модуля используйте `python -IB -m pytest tests/unit/test_routing.py -q`.
 
 На Windows x86-64 в PowerShell можно проверить переносимую часть без активации. Подставьте установленный интерпретатор Python 3.12 в первую команду.
 
@@ -35,6 +34,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -Im pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r tools/requirements.txt
 .\.venv\Scripts\python.exe -IB scripts/check-repository.py
 .\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\ruff.exe format --check .
 .\.venv\Scripts\python.exe -IB -m pytest
 ```
 
@@ -72,3 +72,42 @@ node tools/node_modules/pyright/index.js --pythonpath /usr/bin/python3
 ```
 
 [Режим standard](https://github.com/microsoft/pyright/blob/main/docs/configuration.md) проверяет весь рабочий Python-код и сборочные скрипты с API Python 3.12. Для Qt используются описания типов из той же сборки, для системных пакетов — пути системного интерпретатора. Новые динамические границы проверяйте в момент приёма данных, добавляйте точные типы и тесты. Не выключайте диагностику для всего проекта из-за одного нестандартного API.
+
+## Защита коммитов и проверка истории
+
+Используйте Git 2.36 или новее и [Gitleaks 8.30.1](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1). Получите архив своей архитектуры из официального релиза и сверьте SHA-256 по [перечню компонентов](DEPENDENCIES.md). На Linux для проверки архива подходит `sha256sum`, на Windows — `Get-FileHash -Algorithm SHA256`. Разместите проверенный исполняемый файл в `.venv/bin/gitleaks`, `.venv/Scripts/gitleaks.exe` либо в PATH. При несовпадении контрольной суммы остановитесь.
+
+Прочитайте [pre-commit](../.githooks/pre-commit) и [проверку репозитория](../scripts/check-repository.py). Проверьте действующий путь командой `git config --show-origin --get core.hooksPath` и содержимое `.git/hooks/`. Если уже настроены хуки, сохраните их и согласуйте совместный запуск. Для свежего клона один раз выполните следующие команды.
+
+```sh
+git -c core.hooksPath=.githooks hook run pre-commit
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+```
+
+[Git запускает](https://git-scm.com/docs/githooks) версию хука из текущей рабочей копии. Включайте его только в доверенных клонах и проверяйте изменения в самих хуках до запуска. Для отмены этой настройки в свежем клоне используйте `git config --local --unset core.hooksPath`. Настройки не передаются при клонировании.
+
+Хук проверяет имена отслеживаемых файлов, изменения в индексе через Gitleaks с маскировкой и `git diff --cached --check`. Он останавливает коммит при ошибке, в том числе без сканера. После отказа исправьте причину, заново добавьте нужные файлы и повторите проверку. Проверьте и неотслеживаемые файлы через `git status --short`. Не выводите содержимое ключей, профилей и локального `.env` в журнал.
+
+```sh
+python -IB scripts/check-repository.py --history
+python -IB -m pytest tests/tools
+```
+
+Первый вызов требует полной истории. Он проверяет все имеющиеся локально ссылки Git, включая изменения в слияниях, и отдельно проверяет снимок индекса во временной папке. Команда не загружает удалённые ветки и не обходит домашнюю папку или игнорируемые файлы. Пропущенные ссылки, вложенные архивы, персональные данные и неизвестные форматы секретов требуют отдельного ревью. Вторая команда проверяет защиту на подставных данных в одноразовых репозиториях.
+
+## Codex
+
+Codex использует [правила проекта](../AGENTS.md). В доверенном проекте изучите [описание Stop](../.codex/hooks.json) и [скрипт](../.codex/review.sh). Проверьте статус и одобрите хук через `/hooks` в поддерживаемом клиенте, если требуется. После изменения конфигурации перепроверьте доверие по [документации Codex](https://learn.chatgpt.com/docs/hooks).
+
+При завершении ответа хук проверяет пробелы в изменениях Git и запрещённые пути в индексе. Если в `.venv` есть Ruff, он также проверяет код и форматирование без кеша. При проблемах выдаёт одно предупреждение. Хук не читает текст диалога, не исправляет файлы, не ставит зависимости, не разрешает доступ и не запускает повторный ответ. Выполнить обязательные проверки перед merge нужно отдельно.
+
+## Полная локальная проверка
+
+В Ubuntu 24.04 подготовьте окружение, Gitleaks, Pyright и обе сборки. Из полной копии Git от обычного пользователя выполните команду в активном окружении Python.
+
+```sh
+bash scripts/check.sh --full
+```
+
+Сценарий проверяет историю и индекс, запускает ShellCheck, systemd-analyze, Ruff, pytest, тесты хуков и Pyright. Затем она пересобирает программы C и ресурс Qt и запускает нативные и внеэкранные тесты. Ресурсы Qt берутся из проверенного кеша сборки. Если кеш неполный, сборщик может запросить недостающие ресурсы у закреплённых источников. Для полностью автономной проверки заранее выполните `bash scripts/build.sh` и `bash scripts/build-desktop.sh` с доступом к зависимостям. Полный прогон не запускает VPN, SSH, Docker и системные службы. Для проверок реальной сети нужен отдельный стенд.
