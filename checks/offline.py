@@ -182,6 +182,28 @@ class FirewallOwnership(unittest.TestCase):
             network.verify_route("9.9.9.9", dns)
 
 
+class SplitTunnel(unittest.TestCase):
+    @patch("network.run")
+    def test_direct_lan_only(self, run):
+        run.return_value.stdout = '[{"dev":"enP7s7","scope":"link"}]'
+        lan = network.direct_lan("192.168.2.0/24")
+        rules = network.guard_rules("9.9.9.9", 46404, "1.1.1.1", lan)
+        allow = 'oifname "enP7s7" ip daddr 192.168.2.0/24 accept'
+        self.assertGreater(rules.index(allow), rules.index("53, 853"))
+        self.assertNotIn(allow, network.guard_rules("9.9.9.9", 46404, "1.1.1.1"))
+        network.route("1.1.1.1", lan)
+        self.assertIn("throw", run.call_args_list[1].args)
+        self.assertIn("rule", run.call_args_list[3].args)
+        for bad in ("0.0.0.0/0", "9.9.9.0/24", "192.168.2.1/24"):
+            with self.assertRaises(ValueError):
+                network.direct_lan(bad)
+        for raw in ("[]", '[{"dev":"eth0","gateway":"10.0.0.1"}]',
+                    '[{"dev":"dmzvpn0","scope":"link"}]'):
+            run.return_value.stdout = raw
+            with self.assertRaises(ValueError):
+                network.direct_lan("192.168.2.0/24")
+
+
 class Gateway(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
