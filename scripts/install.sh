@@ -37,9 +37,10 @@ install -d -m755 "$prefix"/{bin,lib/engines-3,ssl,scripts,src,units}
 install -m755 "$runtime/bin/"{demenzia-transport,demenzia-certcheck,openssl} "$prefix/bin/"
 install -m644 "$runtime/lib/"{libcrypto.so.3,libssl.so.3} "$prefix/lib/"
 install -m644 "$runtime/lib/engines-3/gost.so" "$prefix/lib/engines-3/"
-install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/pq.cnf "$prefix/"
+install -m644 src/{daemon,network,profiles,manage,pairing}.py src/gost.cnf src/pq.cnf "$prefix/"
 install -m644 "units/demenzia-$1@.service" /etc/systemd/system/
 if [[ $1 == server ]]; then
+    install -m644 src/devices.py "$prefix/"
     install -m644 units/demenzia-forward.service /etc/systemd/system/
 else
     install -m644 src/{client,gui,desktop,share,password_ssh,gateway_probe}.py "$prefix/"
@@ -80,8 +81,8 @@ else
     install -Dm644 units/org.demenzia.vpn.policy /usr/share/polkit-1/actions/org.demenzia.vpn.policy
     install -m644 units/DemenziaVPN.desktop /usr/share/applications/
     # Ship only the source files needed to provision a new gateway.
-    install -m644 src/{daemon,network,profiles,manage}.py src/gost.cnf src/pq.cnf src/transport.c src/certcheck.c src/cert_policy.h "$prefix/src/"
-    install -m644 src/shield.py "$prefix/src/"
+    install -m644 src/{daemon,network,profiles,manage,pairing}.py src/gost.cnf src/pq.cnf src/transport.c src/certcheck.c src/cert_policy.h "$prefix/src/"
+    install -m644 src/{shield,devices}.py "$prefix/src/"
     install -m644 scripts/install-shield.sh "$prefix/scripts/"
     install -m644 units/demenzia-shield*.service "$prefix/units/"
     install -m644 scripts/{bootstrap,build,compile,install}.sh "$prefix/scripts/"

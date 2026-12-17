@@ -10,7 +10,7 @@ import socket
 import struct
 import subprocess
 
-from profiles import BASE, PROFILES, SAFE_PATH, public_ip
+from profiles import BASE, GUEST_CHANNELS, PROFILES, SAFE_PATH, public_ip
 
 IFACE = "dmzvpn0"
 TABLE = 45671
@@ -299,11 +299,11 @@ def gateway_rules():
     table = "demenzia_gateway"
     rules = [f"create table inet {table}",
              f"add chain inet {table} guard {{ type filter hook forward priority 100; policy drop; }}"]
-    for p in PROFILES.values():
-        name = f"dmzs{p.slot}"
+    for slot in [*(p.slot for p in PROFILES.values()), *GUEST_CHANNELS]:
+        name, client = f"dmzs{slot}", f"10.247.{slot}.2"
         rules.extend([
-            f'add rule inet {table} guard iifname "{name}" ip saddr {p.client} accept',
-            f'add rule inet {table} guard oifname "{name}" ip daddr {p.client} '
+            f'add rule inet {table} guard iifname "{name}" ip saddr {client} accept',
+            f'add rule inet {table} guard oifname "{name}" ip daddr {client} '
             'ct state established,related accept'])
     return "\n".join(rules) + "\n"
 
@@ -358,8 +358,8 @@ def server_rules(profile, wan):
     if (not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", wan) or wan in ("lo", IFACE)
             or wan.startswith("dmzs")):
         raise ValueError("Неподходящий внешний интерфейс")
-    name = f"dmzs{profile.slot}"
-    table = f"demenzia_s{profile.slot}"
+    name = f"dmzs{profile.link}"
+    table = f"demenzia_s{profile.link}"
     ip = profile.client
     # Dedicated Ubuntu endpoint only. Prevent access to host services, LAN,
     # cloud metadata, multicast and other VPN clients.

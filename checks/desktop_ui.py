@@ -1,6 +1,7 @@
 """Offscreen interaction tests using the built Qt bundle and isolated fixture data."""
 import os
 from pathlib import Path
+import ssl
 import sys
 import tempfile
 import time
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import gui
 import desktop
 import manage
+import pairing
 import preferences
 import share
 from PySide6.QtCore import Qt, QPointF, QObject, QUrl, qInstallMessageHandler
@@ -94,7 +96,7 @@ class DesktopTests(unittest.TestCase):
                 self.click("tab" + str(i))
                 self.assertTrue(self.item(title).isVisible())
                 self.assertFalse(self.window.grabWindow().isNull())
-            for page in ["Setup", "Server", "Share", "Backup", "Diagnostics", "Connection", "About"]:
+            for page in ["Setup", "Server", "Share", "Backup", "Diagnostics", "Connection", "About", "Pair", "Devices"]:
                 self.api.navigate.emit(page)
                 QTest.qWait(200)
                 self.assertEqual(self.item("stack").property("depth"), 2, page)
@@ -136,6 +138,73 @@ class DesktopTests(unittest.TestCase):
             self.click("powerDial")
             admin.assert_called_with("disconnect", data=None)
             self.assertFalse(self.api.live["locked"])
+
+    def test_pairing_uses_public_data_and_requires_confirmation(self):
+        # Exercise the GUI boundary with opaque DER. Native X.509 checks use real
+        # disposable certificates in certificates.py and paired_transport.py.
+        cert = ssl.DER_cert_to_PEM_cert(os.urandom(780))
+        request = dict(kind="request", profile="kuz", cert=cert)
+        grant = dict(kind="grant", profile="kuz", cert=ssl.DER_cert_to_PEM_cert(os.urandom(810)),
+                     id=pairing.certificate_id(cert), channel=20, host="9.9.9.9", dns="1.1.1.1")
+        self.api.navigate.emit("Share")
+        QTest.qWait(250)
+        self.click("pairDevice")
+        self.api.preview = False
+        with patch("desktop.client.admin", return_value=request) as admin, \
+             patch("desktop.prefs.save") as save, tempfile.TemporaryDirectory() as tmp:
+            self.click("pairRequest")
+            admin.assert_called_once_with("pair", data={"profile": "kuz"})
+            self.assertEqual(self.api.info["transfer"]["fingerprint"], pairing.fingerprint(request))
+            path = Path(tmp) / "request.png"
+            url = QUrl.fromLocalFile(str(path)).toString()
+            self.api.run("exportAccess", {"url": url})
+            self.assertEqual(share.read_png(path, pairing.PREFIX),
+                             pairing.encode(request)[len(pairing.PREFIX):])
+            self.click("clearTransfer")
+            self.api.run("importAccess", dict(url=url, kind="grant"))
+            self.assertFalse(self.api.info["transfer"])
+            self.app.clipboard().setText(pairing.encode(grant).decode())
+            self.click("pasteAccess")
+            self.assertEqual(self.api.info["transfer"]["fingerprint"], pairing.fingerprint(grant))
+            self.assertFalse(self.item("acceptAccess").isEnabled())
+            self.api.run("accept", dict(name="Guest", verified=False))
+            self.assertEqual(admin.call_count, 1)
+            self.click("verifyAccess")
+            self.click("acceptAccess")
+            admin.assert_called_with("accept", data=grant)
+            save.assert_called_once()
+            self.assertFalse(self.api.info["capabilities"]["manage"])
+            self.assertEqual(self.api.info["protocol"]["port"], 46420)
+            self.assertNotIn("user", self.api.info["node"])
+            with patch("desktop.client.device_request") as ssh:
+                self.api.run("devices", dict(request={"action": "list"}))
+                ssh.assert_not_called()
+            self.click("tab2")
+            self.assertFalse(self.item("getShield").isVisible())
+            self.app.clipboard().clear()
+
+    def test_guest_list_and_request(self):
+        self.api.navigate.emit("Devices")
+        QTest.qWait(250)
+        self.api.preview = False
+        cert = ssl.DER_cert_to_PEM_cert(os.urandom(820))
+        request = dict(kind="request", profile="kuz", cert=cert)
+        row = dict(id=pairing.certificate_id(cert), profile="kuz", name="Laptop", channel=21, active=True)
+        with patch("desktop.client.device_request", return_value=dict(devices=[row])) as api:
+            self.click("listDevices")
+            self.assertEqual(self.api.info["access"]["devices"][0]["title"], "Кузнечик")
+            self.app.clipboard().setText(pairing.encode(request).decode())
+            self.click("pasteAccess")
+            self.item("guestName").setProperty("text", "Laptop")
+            self.assertFalse(self.item("issueAccess").isEnabled())
+            self.click("verifyAccess")
+            self.assertTrue(self.item("issueAccess").isEnabled())
+            self.assertEqual(api.call_count, 1)
+            self.app.clipboard().clear()
+        self.window.back()
+        QTest.qWait(260)
+        self.assertFalse(self.api.info["transfer"])
+        self.api._access = {}
 
     def test_filter_editor_uses_server_data(self):
         self.click("tab2")

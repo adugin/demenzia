@@ -176,7 +176,8 @@ class SessionHelper(unittest.TestCase):
         self.assertEqual(len(xml.findall("action")), 1)
         self.assertEqual(xml.findtext("action/annotate"), "/usr/libexec/demenzia-session")
         self.assertNotIn("yes", [x.text for x in xml.findall("action/defaults/*")])
-        for args in (["prepare"], ["register"], ["bind"], ["connect", "kuz", "x"],
+        for args in (["prepare"], ["register"], ["bind"], ["pair"], ["accept"], ["devices"],
+                     ["connect", "kuz", "x"],
                      ["connect", "../kuz"], ["connect", "x768", "--options", "x"], ["disconnect", "extra"]):
             result = client.subprocess.run(["/bin/sh", ROOT / "scripts/demenzia-session", *args],
                                            capture_output=True, timeout=2)

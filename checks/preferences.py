@@ -41,6 +41,16 @@ class Preferences(unittest.TestCase):
             prefs.validate({**self.data, "version": 100})
         self.assertEqual(set(prefs.VALIDATOR.schema["$defs"]["protocol"]["enum"]), set(PROFILES))
 
+    def test_guest_has_network_channels_but_no_ssh_identity(self):
+        node = dict(name="Гость", host="9.9.9.9", dns="8.8.8.8", guest=True, channels={"kuz": 16},
+                    profiles=["kuz"], protocol="kuz")
+        data = prefs.upsert(self.data, node)
+        self.assertEqual(prefs.current(data), node)
+        for bad in ({"user": "root"}, {"port": 22}, {"channels": {"kuz": 4}},
+                    {"channels": {"magma": 17}}, {"channels": {"kuz": 17.0}}, {"guest": False}):
+            with self.assertRaises(ValueError):
+                prefs.upsert(data, {**node, **bad})
+
     def test_authenticated_backup(self):
         password = "test example fixture"
         blob = prefs.protect(self.data, password)

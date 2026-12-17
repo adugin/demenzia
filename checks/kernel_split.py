@@ -1,5 +1,6 @@
 """Run only inside a disposable Docker --network none container with NET_ADMIN."""
 from pathlib import Path
+from contextlib import ExitStack
 import select
 import socket
 import sys
@@ -8,6 +9,27 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import network as net
+from profiles import GUEST_CHANNELS, PROFILES
+
+
+def check_gateway_links():
+    with ExitStack() as stack:
+        def install(name, rules):
+            fw = net.Firewall(name)
+            fw.install(rules)
+            stack.callback(fw.remove)
+            fw.verify()
+            return fw
+
+        shared = install("demenzia_gateway", net.gateway_rules())
+        profiles = [PROFILES["kuz"].guest(slot) for slot in GUEST_CHANNELS] + [PROFILES["kuz"]]
+        links = [install(f"demenzia_s{p.link}", net.server_rules(p, "outside")) for p in profiles]
+        links[0].remove()
+        for fw in links[1:]:
+            fw.verify()
+        shared.verify()
+    assert not net.Firewall("demenzia_gateway").read()
+    print("Guest rules coexist and retire independently of the main link")
 
 
 def link(device, source, next_hop):
@@ -48,6 +70,7 @@ def observe(target, wanted, source, expected, port=443, tcp=False):
 if __name__ == "__main__":
     if not Path("/.dockerenv").is_file() or {name for _, name in socket.if_nameindex()} != {"lo"}:
         sys.exit("Requires an empty Docker network namespace")
+    check_gateway_links()
     wan, tun, lan = "192.0.2.2", "10.247.4.2", "192.168.2.235"
     taps = {link("outside", wan, "192.0.2.1"): "wan",
             link(net.IFACE, tun, "10.247.4.1"): "tun",

@@ -49,6 +49,8 @@ authorized_keys*
 *.conf
 *.ovpn
 *.vpn
+*.dmz
+*.dmz-access
 *.pcap
 *.pcapng
 *.cap

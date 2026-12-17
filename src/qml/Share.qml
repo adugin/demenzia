@@ -7,6 +7,19 @@ ScreenPage {
     objectName: "sharePage"
     title: "Поделиться"
     property string code: ""
+    Section { text: "Доступ к VPN" }
+    Card {
+        RowItem {
+            objectName: "manageDevices"; visible: vpn.info.capabilities.manage
+            text: "Выдать или отозвать доступ"; glyph: "user-round-plus"; iconColor: Theme.accent; tile: true
+            hint: vpn.info.node.name || ""; onClicked: Nav.push("Devices")
+        }
+        Divider { visible: vpn.info.capabilities.manage }
+        RowItem {
+            objectName: "pairDevice"; text: "Получить доступ"; glyph: "scan-qr-code"
+            hint: "Запрос и ответ по коду, файлу или QR"; onClicked: Nav.push("Pair")
+        }
+    }
     Section { text: "Правила маршрутизации" }
     Card {
         RowItem {

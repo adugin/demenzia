@@ -67,13 +67,22 @@
       "required": [
         "name",
         "host",
-        "port",
-        "user",
         "dns",
         "profiles",
         "protocol"
       ],
+      "oneOf": [
+        {"required": ["port", "user"], "not": {"anyOf": [{"required": ["guest"]}, {"required": ["channels"]}]}},
+        {"required": ["guest", "channels"], "not": {"anyOf": [{"required": ["port"]}, {"required": ["user"]}]}}
+      ],
       "properties": {
+        "guest": {"const": true},
+        "channels": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/protocol"},
+          "additionalProperties": {"type": "integer", "minimum": 16, "maximum": 31}
+        },
         "name": {
           "type": "string",
           "minLength": 1,

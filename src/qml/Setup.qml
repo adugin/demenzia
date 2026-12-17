@@ -10,6 +10,7 @@ ScreenPage {
     property bool advanced: false
     title: "Добавить сервер"
     intro: "Собственный VPS с Ubuntu x86-64. Клиент проверит SSH, установит выбранные протоколы и сохранит подключение."
+    RowItem { text: "Получить доступ от владельца"; glyph: "scan-qr-code"; onClicked: Nav.push("Pair") }
     Section { text: "Доступ к VPS" }
     Field { id: host; objectName: "setupHost"; placeholderText: "Публичный IPv4-адрес"; inputMethodHints: Qt.ImhFormattedNumbersOnly; maximumLength: 15 }
     RowLayout {

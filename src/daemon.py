@@ -13,7 +13,7 @@ from subprocess import TimeoutExpired
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import network as net
-from profiles import ETC, PROFILES, client_path, public_ip
+from profiles import ETC, PROFILES, client_path, public_ip, server_profile
 
 
 def stop(*_):
@@ -34,6 +34,8 @@ def client(name):
     config = json.loads(options.read_bytes()) if options.exists() else {}
     path = client_path(ETC, name, config.get("host"))
     conf = json.loads((path / "endpoint.json").read_text())
+    if "channel" in conf:
+        profile = profile.guest(conf["channel"])
     host, dns = public_ip(conf["host"]), public_ip(config.get("dns", conf["dns"]))
     if config.get("host", host) != host:
         raise ValueError("Сервер не соответствует выбранному профилю")
@@ -168,7 +170,7 @@ def serve(listener, profile, tun, path, firewall):
 
 
 def server(name):
-    profile = PROFILES[name]
+    profile = server_profile(ETC, name)
     path = ETC / "server" / name
     profile.check_installed(path, "server")
     if net.FORWARD_FLAG.read_text().strip() != "1":
@@ -177,10 +179,10 @@ def server(name):
         listener = stack.enter_context(socket.socket())
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("0.0.0.0", profile.port))
-        device = f"dmzs{profile.slot}"
+        device = f"dmzs{profile.link}"
         if any(name == device for _, name in socket.if_nameindex()):
             raise RuntimeError("Серверный интерфейс уже занят")
-        firewall = net.Firewall(f"demenzia_s{profile.slot}")
+        firewall = net.Firewall(f"demenzia_s{profile.link}")
         if firewall.marker.exists():
             firewall.remove()
         firewall.install(net.server_rules(profile, net.uplink()))

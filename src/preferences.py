@@ -28,7 +28,12 @@ def validate(data):
             raise ValueError("Проверьте список серверов и выбранные протоколы")
         if not node["name"].strip() or not node["name"].isprintable():
             raise ValueError("Введите название сервера")
-        if node["port"] in (PROFILES[name].port for name in node["profiles"]):
+        if node.get("guest"):
+            mapping = node["channels"]
+            if (set(mapping) != set(node["profiles"]) or len(set(mapping.values())) != len(mapping)
+                    or any(type(n) is not int for n in mapping.values())):
+                raise ValueError("Проверьте каналы гостевого доступа")
+        elif node["port"] in (PROFILES[name].port for name in node["profiles"]):
             raise ValueError("Порт SSH совпадает с портом VPN")
         seen.add(host)
     if (seen and data["current"] not in seen) or (not seen and data["current"]):
@@ -45,6 +50,20 @@ def upsert(data, node):
     if node not in entries:
         entries.append(node)
     return validate({**data, "current": node["host"], "servers": entries})
+
+
+def as_guest(data, grant, title):
+    import pairing
+    pairing.validate(grant, "grant")
+    host, profile = grant["host"], grant["profile"]
+    previous = next((node for node in data["servers"] if node["host"] == host), {})
+    if previous and not previous.get("guest"):
+        raise ValueError("Здесь уже есть профиль владельца этого сервера")
+    mapping = {**previous.get("channels", {}), profile: grant["channel"]}
+    node = dict(host=host, dns=grant["dns"], guest=True, channels=mapping, protocol=profile,
+                profiles=[n for n in PROFILES if n in mapping],
+                name=title.strip() or previous.get("name") or "Гостевой сервер")
+    return upsert(data, node)
 
 
 def read_limited(path, maximum=MAX_SIZE):

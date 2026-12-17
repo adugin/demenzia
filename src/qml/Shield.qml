@@ -47,7 +47,7 @@ ScreenPage {
         Divider { inset: 0 }
         RowLayout {
             Layout.fillWidth: true
-            Txt { text: !root.ready ? "Запросите состояние по SSH" : root.status.enabled ? "Фильтрация включена" : "Фильтрация выключена"
+            Txt { text: vpn.info.node.guest ? "Настройками управляет владелец сервера" : !root.ready ? "Запросите состояние по SSH" : root.status.enabled ? "Фильтрация включена" : "Фильтрация выключена"
                   color: !root.ready ? Theme.muted : root.status.enabled ? Theme.good : Theme.soft; Layout.fillWidth: true; size: 14; weight: Font.Medium }
             Glyph { name: "server"; color: Theme.muted; size: 18 }
         }
@@ -56,11 +56,12 @@ ScreenPage {
             text: "Заблокировано за 24 часа  ·  " + (root.status.blocked || 0) + " из " + (root.status.queries || 0)
         }
     }
-    Section { text: "Управление сервером" }
-    Auth { id: auth; action: "shield"; visible: !!vpn.info.node.host }
+    Section { text: "Управление сервером"; visible: !vpn.info.node.guest }
+    Auth { id: auth; action: "shield"; visible: vpn.info.capabilities.manage }
     UiButton {
         text: !vpn.info.node.host ? "Добавить сервер" : root.ready ? "Обновить состояние" : "Получить настройки"
         objectName: "getShield"; enabled: root.available || !vpn.info.node.host
+        visible: !vpn.info.node.guest
         Layout.fillWidth: true; kind: root.ready ? "secondary" : "primary"
         onClicked: if (!vpn.info.node.host) Nav.push("Setup"); else auth.execute({action:"status"})
     }

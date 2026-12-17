@@ -8,8 +8,8 @@ src = root / "src"
 for file in src.glob("*.py"):
     ast.parse(file.read_bytes(), filename=file.name)
 sys.path.insert(0, str(src))
-from profiles import PROFILES, public_ip
-from network import guard_rules, server_rules
+from profiles import PROFILES, GUEST_CHANNELS, guest_name, public_ip
+from network import gateway_rules, guard_rules, server_rules
 
 assert len({p.port for p in PROFILES.values()}) == len(PROFILES)
 assert len({p.client for p in PROFILES.values()}) == len(PROFILES)
@@ -40,6 +40,24 @@ for p in PROFILES.values():
     assert f"ip saddr {p.client} masquerade" in incoming
     assert "169.254.0.0/16" in incoming and "ct state established,related" in incoming
     assert (src / Path(p.env["OPENSSL_CONF"]).name).is_file()
+
+gateway = gateway_rules()
+assert "*" not in gateway and "dmzs2\"" not in gateway
+for channel in GUEST_CHANNELS:
+    guest = PROFILES["kuz"].guest(channel)
+    assert guest.slot == 4 and guest.link == channel
+    assert guest.port == 46400 + channel and guest.port not in {p.port for p in PROFILES.values()}
+    assert f'iifname "dmzs{channel}" ip saddr {guest.client} accept' in gateway
+    assert f'oifname "dmzs{channel}" ip daddr {guest.client} ct state' in gateway
+    rules = server_rules(guest, "eth0")
+    assert f'create table inet demenzia_s{channel}\n' in rules
+    assert f'iifname "dmzs{channel}" oifname "eth0" ip saddr {guest.client} masquerade' in rules
+for invalid in (None, False, 4, 15, 32, 16.0, "16", "../kuz"):
+    try:
+        guest_name(invalid)
+    except ValueError:
+        continue
+    raise AssertionError("Unsafe guest registration")
 
 for unit in (root / "units").glob("*.service"):
     assert "[Install]" not in unit.read_text()
