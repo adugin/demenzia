@@ -1,4 +1,5 @@
 """Shared profile registry and unprivileged TLS worker launcher."""
+import errno
 import fcntl
 import ipaddress
 import json
@@ -17,9 +18,10 @@ SAFE_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 
 class Worker:
     """Own the process and its private supervisor channel together."""
-    def __init__(self, process, channel):
+    def __init__(self, process, channel, transport):
         self.process = process
         self.channel = channel
+        self.transport = transport
 
     def authenticated(self):
         return self.channel.recv(2) == b"R"
@@ -29,10 +31,19 @@ class Worker:
             raise ConnectionError("Ошибка передачи интерфейса")
 
     def close(self):
-        self.channel.close()
-        if self.process.poll() is None:
-            self.process.kill()
-        self.process.wait()
+        # Closing stdin wakes relay() without signalling a different UID.
+        with self.transport:
+            self.channel.close()
+            try:
+                self.process.wait(timeout=0.25)
+            except subprocess.TimeoutExpired:
+                # A pending TLS handshake cannot poll the control channel.
+                try:
+                    self.transport.shutdown(socket.SHUT_RDWR)
+                except OSError as exc:
+                    if exc.errno != errno.ENOTCONN:
+                        raise
+                self.process.wait(timeout=2)
 
 
 def write_credentials(stream, files):
@@ -143,16 +154,20 @@ class Profile:
             fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
                         fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
             parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            transport = None
             try:
                 with child:
+                    transport = sock.dup()
                     process = subprocess.Popen(
                         [BASE / "bin/demenzia-transport", role, str(sock.fileno()),
                          str(fd), self.client, self.suite, self.group],
                         env=self.env, cwd="/", pass_fds=(sock.fileno(), fd),
                         user="demenzia", group="demenzia", extra_groups=[],
                         stdin=child, stdout=subprocess.DEVNULL)
-                return Worker(process, parent)
+                return Worker(process, parent, transport)
             except BaseException:
+                if transport is not None:
+                    transport.close()
                 parent.close()
                 raise
         finally:

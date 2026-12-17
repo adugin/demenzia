@@ -123,6 +123,10 @@ static void relay(SSL *ssl, int tun, bool server, uint32_t ip) {
         ERR_clear_error();
         int n = SSL_read(ssl, in + have, (int)(want - have));
         if (n <= 0) {
+            if (SSL_get_error(ssl, n) == SSL_ERROR_ZERO_RETURN) {
+                REQUIRE(have == 0);
+                return;
+            }
             reading_needs_write = retry_event(ssl, n) == POLLOUT;
             continue;
         }
@@ -273,6 +277,8 @@ int main(int argc, char **argv) {
         REQUIRE(write(STDIN_FILENO, "A", 1) == 1);
     alarm(0);
     relay(ssl, tun, server, ip);
+    /* Send close_notify without waiting for the peer on this nonblocking socket. */
+    SSL_shutdown(ssl);
     SSL_free(ssl);
     SSL_CTX_free(ctx);
     return 0;

@@ -6,7 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -259,12 +259,28 @@ class Status(unittest.TestCase):
 
     def test_worker_uses_private_descriptor_only_after_admission(self):
         with patch.object(profiles.socket, "send_fds", return_value=1) as grant:
-            worker = profiles.Worker(Mock(), Mock())
+            worker = profiles.Worker(Mock(), Mock(), MagicMock())
             worker.channel.recv.return_value = b"R"
             self.assertTrue(worker.authenticated())
             grant.assert_not_called()
             worker.grant(11)
             grant.assert_called_once_with(worker.channel, [b"G"], [11])
+
+    def test_worker_close_uses_control_channel(self):
+        worker = profiles.Worker(Mock(), Mock(), MagicMock())
+        worker.close()
+        worker.channel.close.assert_called_once()
+        worker.process.wait.assert_called_once_with(timeout=0.25)
+        worker.transport.shutdown.assert_not_called()
+        worker.process.kill.assert_not_called()
+
+    def test_close_pending_handshake(self):
+        worker = profiles.Worker(Mock(), Mock(), MagicMock())
+        worker.process.wait.side_effect = [profiles.subprocess.TimeoutExpired("tls", 0.25), 1]
+        worker.close()
+        worker.transport.shutdown.assert_called_once_with(profiles.socket.SHUT_RDWR)
+        worker.process.wait.assert_called_with(timeout=2)
+        worker.process.kill.assert_not_called()
 
 
 if __name__ == "__main__":
