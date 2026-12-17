@@ -22,6 +22,8 @@ ScreenPage {
         RowItem { text: "Добавить сервер"; glyph: "plus"; onClicked: Nav.push("Setup") }
         Divider {}
         RowItem { text: "Поделиться"; glyph: "share-2"; onClicked: Nav.push("Share") }
+        Divider {}
+        RowItem { objectName: "appLauncher"; text: "Приложения в обход VPN"; glyph: "monitor"; onClicked: Nav.push("Applications") }
     }
     Section { text: "Безопасность" }
     Card {

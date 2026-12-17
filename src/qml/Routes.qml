@@ -36,10 +36,10 @@ ScreenPage {
             onClicked: Nav.message("Закреплено при установке клиента и действует во всех режимах",false)
         }
     }
-    Section { text: "Трафик этого устройства" }
+    Section { text: vpn.info.prefs.apps ? "Маршруты для сайтов" : "Трафик этого устройства" }
     Card {
         Repeater {
-            model: [{id:"all",title:"Весь трафик через VPN"}, {id:"exclude",title:"Кроме выбранных сайтов"}, {id:"include",title:"Только выбранные сайты"}]
+            model: [{id:"all",title:vpn.info.prefs.apps ? "Все сайты через VPN" : "Весь трафик через VPN"}, {id:"exclude",title:"Кроме выбранных сайтов"}, {id:"include",title:"Только выбранные сайты"}]
             RowItem {
                 required property var modelData
                 readonly property bool chosen: root.mode === modelData.id
@@ -72,6 +72,13 @@ ScreenPage {
     UiButton {
         text: "Добавить группу GeoSite"; kind: "secondary"; glyph: "blocks"
         Layout.fillWidth: true; onClicked: groups.open()
+    }
+    Card {
+        RowItem {
+            text: "Исключения для приложений"; glyph: "monitor"
+            hint: vpn.info.prefs.apps ? "Запуск отсюда важнее правил для сайтов" : "Выбрать программу для прямого выхода"
+            onClicked: Nav.push("Applications")
+        }
     }
     Card {
         visible: root.rules.length > 0
