@@ -96,6 +96,8 @@ __pycache__/
 *.bundle
 *.tar.bz2
 *.rar
+SHA256SUMS
+SHA256SUMS.*
 
 # Local Node tooling
 node_modules/

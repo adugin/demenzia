@@ -90,7 +90,8 @@ bash scripts/check-spark.sh
 - [Результаты ревью клиента и сервера](docs/REVIEW.md)
 - [Разработка](CONTRIBUTING.md), [цикл изменений](docs/SDLC.md) и [проверки качества](docs/QUALITY.md)
 - [Проектный навык Codex `$demenzia-release`](.agents/skills/demenzia-release/SKILL.md) для подготовки и проверки выпуска
-- [Версии и сборки](docs/VERSIONING.md), [история изменений](CHANGELOG.md) и [порядок выпуска](docs/RELEASE.md)
+- [Опубликованные версии и файлы](https://github.com/adugin/demenzia/releases), [история изменений](CHANGELOG.md)
+- [Версии и сборки](docs/VERSIONING.md), [история веток `main` и `dev`](docs/RELEASE-HISTORY.md) и [порядок выпуска](docs/RELEASE.md)
 - [Сообщение о проблеме безопасности](SECURITY.md)
 
 Проект распространяется по [GNU GPL версии 3](LICENSE). Внешние библиотеки распространяются на условиях своих лицензий.

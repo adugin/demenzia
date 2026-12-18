@@ -52,8 +52,18 @@ def test_repository_requires_an_executable_hook_in_the_index():
     assert b"Keep the hook executable" in run(*CHECK, success=False)
 
 
-@pytest.mark.parametrize("name", [".env", "shield.pass", "AdGuardHome.yaml"])
-def test_hook_rejects_a_forced_private_path(name):
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".env",
+        "shield.pass",
+        "AdGuardHome.yaml",
+        "SHA256SUMS",
+        "SHA256SUMS.asc",
+        "demenzia-0.1.0-b1-source.tar",
+    ],
+)
+def test_hook_rejects_a_forced_private_or_generated_path(name):
     Path(name).write_text("unimportant\n")
     run(GIT, "add", "-f", "--", name)
     assert b"Tracked files match" in run(GIT, "hook", "run", "pre-commit", success=False)
