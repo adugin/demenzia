@@ -16,7 +16,7 @@ ignore = ["S603"]
 
 [tool.ruff.lint.per-file-ignores]
 # Isolated launchers set up explicit import paths before loading their dependencies.
-"clients/ubuntu/{dnsworker,gui}.py" = ["E402"]
+"clients/ubuntu/{applications,dnsworker,gui}.py" = ["E402"]
 "scripts/{build-geosite,preview}.py" = ["E402"]
 "tests/**/*.py" = ["S101"]
 "tests/{desktop,live,native,system}/*.py" = ["E402"]

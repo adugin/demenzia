@@ -6,7 +6,10 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# systemd-run starts this module afresh with -I. The installer flattens both directories.
+HERE = Path(__file__).resolve().parent
+SHARED = HERE.parents[1] / "shared/linux" if HERE.parts[-2:] == ("clients", "ubuntu") else HERE
+sys.path.insert(0, str(SHARED))
 import network
 from profiles import PROFILES
 
