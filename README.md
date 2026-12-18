@@ -86,7 +86,8 @@ bash scripts/check-spark.sh
 - [Клиент и интерфейс](docs/DESKTOP.md) и [правила polkit](docs/POLKIT.md)
 - [Общий контракт и проектирование платформенных адаптеров](docs/PLATFORMS.md)
 - [Результаты ревью клиента и сервера](docs/REVIEW.md)
-- [Разработка](CONTRIBUTING.md) и [проверки качества](docs/QUALITY.md)
+- [Разработка](CONTRIBUTING.md), [цикл изменений](docs/SDLC.md) и [проверки качества](docs/QUALITY.md)
+- [Проектный навык Codex `$demenzia-release`](.agents/skills/demenzia-release/SKILL.md) для подготовки и проверки выпуска
 - [Версии и сборки](docs/VERSIONING.md), [история изменений](CHANGELOG.md) и [порядок выпуска](docs/RELEASE.md)
 - [Сообщение о проблеме безопасности](SECURITY.md)
 

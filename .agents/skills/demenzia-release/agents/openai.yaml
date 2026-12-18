@@ -1,0 +1,4 @@
+interface:
+  display_name: "Выпуск DemenziaVPN"
+  short_description: "Проверить кандидата и подготовить выпуск DemenziaVPN"
+  default_prompt: "Используй $demenzia-release для проверки готовности DemenziaVPN. Составь карточку кандидата без публикации."
