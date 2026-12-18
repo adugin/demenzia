@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:demenzia:settings:1",
+  "title": "DemenziaVPN client settings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "servers",
+    "current",
+    "routing"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "current": {
+      "type": "string"
+    },
+    "servers": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/server"
+      }
+    },
+    "routing": {
+      "type": "object",
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "all",
+            "exclude",
+            "include"
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 2048,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "protocol": {
+      "enum": [
+        "kuz",
+        "magma",
+        "p1024",
+        "x768"
+      ]
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "host",
+        "dns",
+        "profiles",
+        "protocol"
+      ],
+      "oneOf": [
+        {"required": ["port", "user"], "not": {"anyOf": [{"required": ["guest"]}, {"required": ["channels"]}]}},
+        {"required": ["guest", "channels"], "not": {"anyOf": [{"required": ["port"]}, {"required": ["user"]}]}}
+      ],
+      "properties": {
+        "guest": {"const": true},
+        "channels": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/protocol"},
+          "additionalProperties": {"type": "integer", "minimum": 16, "maximum": 31}
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "host": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_-]{0,30}$"
+        },
+        "dns": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/protocol"
+          }
+        },
+        "protocol": {
+          "$ref": "#/$defs/protocol"
+        }
+      }
+    }
+  }
+}

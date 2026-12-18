@@ -1,0 +1,17 @@
+[Unit]
+Description=DemenziaVPN private DNS interface
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -IB /opt/demenzia/shield.py up
+ExecStopPost=/usr/bin/python3 -IB /opt/demenzia/shield.py down
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Git starts this hook at the working tree root and provides the index to check.
+set -eu
+if [ -x .venv/Scripts/python.exe ]; then
+    exec .venv/Scripts/python.exe -IB scripts/check-repository.py --staged
+elif command -v python >/dev/null 2>&1; then
+    exec python -IB scripts/check-repository.py --staged
+fi
+exec python3 -IB scripts/check-repository.py --staged

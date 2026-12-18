@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/review.sh\"",
+            "commandWindows": "git -c \"alias.demenzia-review=!sh .codex/review.sh\" demenzia-review",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
